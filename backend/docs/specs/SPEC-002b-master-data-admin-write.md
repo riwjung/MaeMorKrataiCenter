@@ -5,7 +5,7 @@ status: APPROVED # DRAFT | SPECTRE_REVIEW | APPROVED | IMPLEMENTING | COMPLETED
 spectre_audit: PASSED # PENDING | PASSED
 complexity: complex # inherited from SPEC-002: 36 admin operations over 10 resources, reference checks, audit logging
 created_at: "2026-11-25"
-updated_at: "2026-11-25"
+updated_at: "2026-11-26"
 parent_spec: "SPEC-002"
 sub_specs: []
 ---
@@ -30,12 +30,13 @@ No admin UI is part of this spec; the endpoints prepare for `frontend-admin`. Ac
 - [D09: Master-data integrity rules](../decisions/D09.md)
 - [D10: Deleting a category leaves its items uncategorized](../decisions/D10.md)
 - [D11: Split into SPEC-002a / SPEC-002b](../decisions/D11.md)
+- [D15: Admin contract review (contract v0.3.0, 405/404 rule, limits in the schemas)](../decisions/D15.md)
 
 ## 4. Data in Scope
 [SPEC-002 §4.1–4.5](SPEC-002-master-data-to-backend.md#4-data-in-scope) is normative, including the integrity rules (§4.4) and the validation limits (§4.5). The tables come from the SPEC-002a migration. A schema change needed here requires a new decision and a new migration; it never edits the SPEC-002a migration.
 
 ## 5. API Surface (contract in `docs/api/`)
-- `../docs/api/admin/openapi.yaml` (v0.2.0): `/v1/admin/cards`, `/v1/admin/daily-cards`, `/v1/admin/daily-metadata`, `/v1/admin/card-art`, `/v1/admin/reading-config`, `/v1/admin/categories`, `/v1/admin/situations`, `/v1/admin/suggestions`, `/v1/admin/positions`, `/v1/admin/love-statuses`.
+- `../docs/api/admin/openapi.yaml` (v0.3.0, reviewed by the owner in D15): `/v1/admin/cards`, `/v1/admin/daily-cards`, `/v1/admin/daily-metadata`, `/v1/admin/card-art`, `/v1/admin/reading-config`, `/v1/admin/categories`, `/v1/admin/situations`, `/v1/admin/suggestions`, `/v1/admin/positions`, `/v1/admin/love-statuses`.
 - Role `admin` or higher, `Cache-Control: no-store`.
 - Create, update (full replace) and delete for: cards, daily card entries, card art entries, categories, situations, suggested questions, positions, love statuses; update for daily metadata.
 - Uncached reads that return the same shapes the writes accept (including sort orders and suggestion categories), so a record can be read, edited and sent back.
@@ -69,6 +70,7 @@ No admin UI is part of this spec; the endpoints prepare for `frontend-admin`. Ac
 - **UNWANTED BEHAVIOR**: IF D1 is unavailable or any statement of an admin write batch fails THE SYSTEM SHALL return `503` with the error envelope and `Cache-Control: no-store`, and persist none of the change, the audit row or daily `updated`/`version`.
 - **UBIQUITOUS**: THE SYSTEM SHALL assign a server-generated UUIDv4 id to admin-created suggestions (SPEC-002 §4.3).
 - **UBIQUITOUS**: THE SYSTEM SHALL ignore `missing_fields` in daily-entry writes (it is computed, SPEC-002 §4.4), so a GET body can be PUT back unchanged.
+- **UNWANTED BEHAVIOR**: IF a request uses a method that a known `admin` path does not accept THE SYSTEM SHALL return `405` with code `METHOD_NOT_ALLOWED`, an `Allow` header, the error envelope and `Cache-Control: no-store`; an unknown path returns `404` whatever the method (D15, the client rule of D12). `OPTIONS` preflight keeps the SPEC-001 CORS behavior.
 
 ## 7. Acceptance Criteria
 Scenario numbers are the SPEC-002 numbers.
@@ -93,6 +95,7 @@ Scenario numbers are the SPEC-002 numbers.
 - [ ] Scenario 24: GIVEN daily `version` `daily-v1-draft-2026-10-20` WHEN an admin updates any daily card on 2026-11-21 (Bangkok time) THEN daily `updated` is `2026-11-21` and `version` is `daily-v1-draft-2026-11-21`. GIVEN `version` `daily-v1` THEN it becomes `daily-v1-2026-11-21`.
 - [ ] Scenario 25: GIVEN the audit insert is forced to fail WHEN an admin updates a card's keyword THEN the response is `503`, the keyword is unchanged and there is no new `audit_events` row.
 - [ ] Scenario 26: GIVEN an admin reads a record from an admin GET WHEN they PUT the same body back unchanged THEN the response is `200`, the stored row is unchanged, and the audit row lists no changed fields.
+- [ ] Scenario B1 (D15): GIVEN the admin Worker WHEN a `DELETE` is sent to `/v1/admin/reading-config` (GET only) or a `POST` to `/v1/me` THEN the response is `405` `METHOD_NOT_ALLOWED` with `Allow`, the error envelope and `Cache-Control: no-store`, AND a `POST` to `/v1/admin/nope` is `404`, AND D1 is unchanged.
 - [ ] Scenario 29: GIVEN card `the-fool` with an art entry WHEN an admin PUTs the card with `art` `null` or `/cards/v3/the-fool-new.webp` THEN the response is `409`, and the card and its art entry are unchanged.
 
 ## 8. Scope Boundaries
@@ -102,7 +105,8 @@ Scenario numbers are the SPEC-002 numbers.
 
 ## 9. Resolved Items
 1. Read/write boundary and order: D11 (owner, 2026-11-25).
-2. Everything else inherited unchanged from SPEC-002 §9.
+2. Admin contract review (D11 item 5): done 2026-11-26, recorded in D15. Contract v0.3.0 fixes schemas that could not validate, lets a suggestion GET record be PUT back (`id` equals the path), makes `missing_fields` optional on write, and puts the §4.5 limits into the schemas. The owner added the 405/404 rule for every admin route and scenario B1.
+3. Everything else inherited unchanged from SPEC-002 §9.
 
 ## 10. Spectre Auditor Review & Sign-Off Checklist
 - **Auditor**: Spectre (`.gb-sdlc/agents/spectre.md`)
@@ -115,4 +119,4 @@ Scenario numbers are the SPEC-002 numbers.
 - [x] **Security Pre-Check**
 - **Notes**: requirements and scenarios are unchanged from SPEC-002 except two EARS lines made explicit from SPEC-002 §4.3/§4.4 (server-generated suggestion ids, `missing_fields` ignored on write) and the admin-read requirement taken from §5.
 - **Auditor Sign-Off**: Spectre (`PASSED` on 2026-11-25)
-- **Human Sign-Off**: Owner (`APPROVED` on 2026-11-25)
+- **Human Sign-Off**: Owner (`APPROVED` on 2026-11-25; amended by D15 on 2026-11-26: one EARS line and scenario B1, both owner decisions)

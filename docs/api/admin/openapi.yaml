@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MaeMorKratai Admin Backend API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Infrastructure, health, JWKS, and Day-1 authentication contract for backend-admin
     (SPEC-001). All endpoints enforce deny-by-default authorization except explicitly
@@ -26,15 +26,23 @@ info:
       (Asia/Bangkok) and the trailing date of `version` (appended if missing).
     - Validation: unknown JSON fields are rejected with 400; text is plain text (no
       control characters except newline); short text 1-200 characters, long text
-      (`details`, daily content) 1-2,000; body at most 64 KiB (413).
+      (`details`, daily content) 1-2,000; body at most 64 KiB (413). The write schemas
+      below carry these limits (`ShortText`, `LongText`), so a client can check them
+      before sending (D15).
+    - Errors (D15, same rule as the client API in D12): an unknown path is 404 whatever the
+      method; a method a known path does not accept is 405 `METHOD_NOT_ALLOWED` with an
+      `Allow` header. Codes: 400 `VALIDATION_FAILED` or `INVALID_REFERENCE`, 401
+      `UNAUTHORIZED`, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `CONFLICT`, 413
+      `PAYLOAD_TOO_LARGE`, 503 `SERVICE_UNAVAILABLE`. Every error uses the error envelope
+      and `Cache-Control: no-store`.
     - Shared schemas are referenced from `../client/openapi.yaml`.
 servers:
   - url: http://127.0.0.1:8787
     description: Local Wrangler dev
-  - url: https://admin-api-staging.maemorkratai.com
-    description: Staging environment
+  - url: https://maemorkratai-backend-admin-staging.maemorkratai.workers.dev
+    description: Staging environment (workers.dev; no custom domain yet)
   - url: https://admin-api.maemorkratai.com
-    description: Production environment
+    description: Production environment (planned; not deployed yet)
 paths:
   /health:
     get:
@@ -497,14 +505,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "../client/openapi.yaml#/components/schemas/CardArt"
+              $ref: "#/components/schemas/CardArtWrite"
       responses:
         "201":
           description: "OK (`Cache-Control: no-store`)"
           content:
             application/json:
               schema:
-                $ref: "../client/openapi.yaml#/components/schemas/CardArt"
+                $ref: "#/components/schemas/CardArtWrite"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -535,14 +543,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "../client/openapi.yaml#/components/schemas/CardArt"
+              $ref: "#/components/schemas/CardArtWrite"
       responses:
         "200":
           description: "OK (`Cache-Control: no-store`)"
           content:
             application/json:
               schema:
-                $ref: "../client/openapi.yaml#/components/schemas/CardArt"
+                $ref: "#/components/schemas/CardArtWrite"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -778,7 +786,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SuggestionWrite"
+              $ref: "#/components/schemas/SuggestionCreate"
       responses:
         "201":
           description: "OK (`Cache-Control: no-store`)"
@@ -816,7 +824,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SuggestionWrite"
+              $ref: "#/components/schemas/SuggestionRecord"
       responses:
         "200":
           description: "OK (`Cache-Control: no-store`)"
@@ -1061,13 +1069,15 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     NotFound:
-      description: Record does not exist
+      description: Record does not exist; code `NOT_FOUND`
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
     Conflict:
-      description: Key already exists (create), or record is still referenced (delete); nothing changed
+      description: >
+        Code `CONFLICT`: key already exists (create), record is still referenced (delete), or a
+        card's `art` changes while it has an art entry (update); nothing changed
       content:
         application/json:
           schema:
@@ -1195,36 +1205,139 @@ components:
       type: string
       maxLength: 64
       description: Seeded suggestions use `<category>-<n>` (e.g. `love-1`); admin-created ones get a server-generated UUIDv4.
-    CardWrite:
+    ShortText:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: '^[^\x00-\x09\x0B-\x1F\x7F]*[^\x00-\x20\x7F][^\x00-\x09\x0B-\x1F\x7F]*$'
       description: >
-        Public ReadingCard plus `sort_order`. On PUT, `id` must equal the path
-        `card_id` (keys are immutable). Keys of `meanings` / `details` must be
-        existing love-status keys; an omitted key or `null` means no text.
-      allOf:
-        - $ref: "../client/openapi.yaml#/components/schemas/ReadingCard"
-        - type: object
-          required: [sort_order]
-          properties:
-            sort_order:
-              $ref: "#/components/schemas/SortOrder"
-      unevaluatedProperties: false
+        SPEC-002 section 4.5 short text: 1-200 Unicode code points, at least one visible
+        character, no control characters except newline. Stored and returned verbatim as plain text.
+    LongText:
+      type: string
+      minLength: 1
+      maxLength: 2000
+      pattern: '^[^\x00-\x09\x0B-\x1F\x7F]*[^\x00-\x20\x7F][^\x00-\x09\x0B-\x1F\x7F]*$'
+      description: SPEC-002 section 4.5 long text, 1-2,000 Unicode code points, otherwise as ShortText.
+    ArtPath:
+      type: [string, "null"]
+      pattern: "^/cards/v3/[a-z0-9-]+\\.webp$"
+      maxLength: 200
+      description: Root-relative path in frontend-client/public, or null when the card has no art.
+    ShortTextByLoveStatus:
+      type: object
+      description: >
+        Love-status key to short text. Keys must be existing love statuses (400 `INVALID_REFERENCE`
+        otherwise). An omitted key or null means no text. Reads return every current key.
+      propertyNames:
+        $ref: "../client/openapi.yaml#/components/schemas/Key"
+      additionalProperties:
+        anyOf:
+          - $ref: "#/components/schemas/ShortText"
+          - type: "null"
+    LongTextByLoveStatus:
+      type: object
+      description: As ShortTextByLoveStatus, with long text values.
+      propertyNames:
+        $ref: "../client/openapi.yaml#/components/schemas/Key"
+      additionalProperties:
+        anyOf:
+          - $ref: "#/components/schemas/LongText"
+          - type: "null"
+    CardWrite:
+      type: object
+      description: >
+        Public ReadingCard plus `sort_order`, with the section 4.5 limits. On PUT, `id` must equal
+        the path `card_id` (keys are immutable).
+      required: [id, name, keyword, art, meanings, details, sort_order]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "../client/openapi.yaml#/components/schemas/CardId"
+        name:
+          $ref: "#/components/schemas/ShortText"
+        keyword:
+          $ref: "#/components/schemas/ShortText"
+        art:
+          $ref: "#/components/schemas/ArtPath"
+        meanings:
+          $ref: "#/components/schemas/ShortTextByLoveStatus"
+        details:
+          $ref: "#/components/schemas/LongTextByLoveStatus"
+        sort_order:
+          $ref: "#/components/schemas/SortOrder"
     CardWriteList:
       type: array
       items:
         $ref: "#/components/schemas/CardWrite"
     DailyCardWrite:
+      type: object
       description: >
-        Public DailyCard plus `sort_order` (daily order differs from card order).
-        `card_id` must be an existing card; on PUT it must equal the path.
-        `missing_fields` is computed by the server; it is optional and ignored on write.
-      allOf:
-        - $ref: "../client/openapi.yaml#/components/schemas/DailyCard"
-        - type: object
-          required: [sort_order]
+        Public DailyCard plus `sort_order` (daily order differs from card order), with the
+        section 4.5 limits. `card_id` must be an existing card; on PUT it must equal the path.
+        `missing_fields` is computed by the server: reads include it, writes may send it and it
+        is ignored.
+      required: [card_id, name, arcana, reading_mode, time_horizon, orientation, content_status, approved_for_web, variants, content, sort_order]
+      additionalProperties: false
+      properties:
+        card_id:
+          $ref: "../client/openapi.yaml#/components/schemas/CardId"
+        name:
+          $ref: "#/components/schemas/ShortText"
+        arcana:
+          type: string
+          enum: [major, minor]
+        reading_mode:
+          $ref: "#/components/schemas/ShortText"
+        time_horizon:
+          $ref: "#/components/schemas/ShortText"
+        orientation:
+          $ref: "#/components/schemas/ShortText"
+        content_status:
+          $ref: "#/components/schemas/ShortText"
+        approved_for_web:
+          type: boolean
+        missing_fields:
+          type: array
+          description: Ignored on write (computed from null `content.love_by_status` texts).
+          items:
+            type: string
+        variants:
+          type: object
+          required: [summary_theme, overview_theme]
+          additionalProperties: false
           properties:
-            sort_order:
-              $ref: "#/components/schemas/SortOrder"
-      unevaluatedProperties: false
+            summary_theme:
+              anyOf:
+                - $ref: "#/components/schemas/LongText"
+                - type: "null"
+            overview_theme:
+              anyOf:
+                - $ref: "#/components/schemas/LongText"
+                - type: "null"
+        content:
+          type: object
+          required: [theme, overview, work, money, love_by_status, rabbit_message, colors, affirmation]
+          additionalProperties: false
+          properties:
+            theme:
+              $ref: "#/components/schemas/LongText"
+            overview:
+              $ref: "#/components/schemas/LongText"
+            work:
+              $ref: "#/components/schemas/LongText"
+            money:
+              $ref: "#/components/schemas/LongText"
+            love_by_status:
+              $ref: "#/components/schemas/LongTextByLoveStatus"
+            rabbit_message:
+              $ref: "#/components/schemas/LongText"
+            colors:
+              $ref: "#/components/schemas/ShortText"
+            affirmation:
+              $ref: "#/components/schemas/LongText"
+        sort_order:
+          $ref: "#/components/schemas/SortOrder"
     DailyMetadataWrite:
       type: object
       description: Editable daily metadata. `version` and `updated` are set by the server.
@@ -1235,123 +1348,170 @@ components:
           type: integer
           minimum: 1
         status:
-          type: string
-          minLength: 1
-          maxLength: 200
+          $ref: "#/components/schemas/ShortText"
         scope:
-          type: string
-          minLength: 1
-          maxLength: 2000
+          $ref: "#/components/schemas/LongText"
         auto_fallback_to_general_or_spread:
           type: boolean
     DailyMetadata:
-      allOf:
-        - $ref: "#/components/schemas/DailyMetadataWrite"
-        - type: object
-          required: [version, updated]
-          properties:
-            version:
-              type: string
-              example: daily-v1-draft-2026-11-21
-            updated:
-              type: string
-              format: date
+      type: object
+      description: Daily metadata as stored, including the server-set `version` and `updated`.
+      required: [schema_version, version, updated, status, scope, auto_fallback_to_general_or_spread]
+      additionalProperties: false
+      properties:
+        schema_version:
+          type: integer
+          minimum: 1
+        version:
+          type: string
+          example: daily-v1-draft-2026-11-21
+        updated:
+          type: string
+          format: date
+        status:
+          $ref: "#/components/schemas/ShortText"
+        scope:
+          $ref: "#/components/schemas/LongText"
+        auto_fallback_to_general_or_spread:
+          type: boolean
     AdminDailyDocument:
-      description: Daily metadata plus entries in write shape, ordered by `sort_order`.
+      type: object
+      description: Daily metadata plus every entry in write shape, ordered by `sort_order`.
+      required: [schema_version, version, updated, status, scope, auto_fallback_to_general_or_spread, cards]
+      additionalProperties: false
+      properties:
+        schema_version:
+          type: integer
+          minimum: 1
+        version:
+          type: string
+        updated:
+          type: string
+          format: date
+        status:
+          $ref: "#/components/schemas/ShortText"
+        scope:
+          $ref: "#/components/schemas/LongText"
+        auto_fallback_to_general_or_spread:
+          type: boolean
+        cards:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyCardWrite"
+    CardArtWrite:
+      description: Public CardArt, closed to unknown fields. `art` must equal its card's `art` (400 otherwise).
       allOf:
-        - $ref: "#/components/schemas/DailyMetadata"
-        - type: object
-          required: [cards]
-          properties:
-            cards:
-              type: array
-              items:
-                $ref: "#/components/schemas/DailyCardWrite"
-    CategoryWrite:
-      description: On PUT, `key` must equal the path key (immutable).
-      allOf:
-        - $ref: "../client/openapi.yaml#/components/schemas/Category"
-        - type: object
-          required: [sort_order]
-          properties:
-            sort_order:
-              $ref: "#/components/schemas/SortOrder"
+        - $ref: "../client/openapi.yaml#/components/schemas/CardArt"
       unevaluatedProperties: false
+    CategoryWrite:
+      type: object
+      description: On PUT, `key` must equal the path key (immutable).
+      required: [key, label, icon, hint, sort_order]
+      additionalProperties: false
+      properties:
+        key:
+          $ref: "../client/openapi.yaml#/components/schemas/Key"
+        label:
+          $ref: "#/components/schemas/ShortText"
+        icon:
+          $ref: "#/components/schemas/ShortText"
+        hint:
+          $ref: "#/components/schemas/ShortText"
+        sort_order:
+          $ref: "#/components/schemas/SortOrder"
     SituationWrite:
       type: object
       description: >
-        Situations for categories other than `love`. Love situations are the love
-        statuses (manage them via `/v1/admin/love-statuses`); `category: love` is
-        rejected with 400. `category` null means uncategorized (D10). On PUT, `key`
-        must equal the path key; `category` may change to another existing category or null.
+        Situations for categories other than `love`. Love situations are the love statuses
+        (manage them via `/v1/admin/love-statuses`); `category: love` is rejected with 400.
+        `category` null means uncategorized (D10). On PUT, `key` must equal the path key;
+        `category` may change to another existing category or null.
       required: [key, category, label, sort_order]
       additionalProperties: false
       properties:
         key:
           $ref: "../client/openapi.yaml#/components/schemas/Key"
         category:
-          oneOf:
-            - $ref: "../client/openapi.yaml#/components/schemas/Key"
+          anyOf:
+            - allOf:
+                - $ref: "../client/openapi.yaml#/components/schemas/Key"
+                - not:
+                    const: love
             - type: "null"
         label:
-          type: string
-          minLength: 1
-          maxLength: 200
+          $ref: "#/components/schemas/ShortText"
         sort_order:
           $ref: "#/components/schemas/SortOrder"
-    SuggestionWrite:
+    SuggestionCreate:
       type: object
+      description: POST body. The server assigns a UUIDv4 `id`; sending `id` is an unknown field (400).
       required: [category, text, sort_order]
       additionalProperties: false
       properties:
         category:
           description: Category key, or null for uncategorized (D10)
-          oneOf:
+          anyOf:
             - $ref: "../client/openapi.yaml#/components/schemas/Key"
             - type: "null"
         text:
-          type: string
-          minLength: 1
-          maxLength: 200
+          $ref: "#/components/schemas/ShortText"
         sort_order:
           $ref: "#/components/schemas/SortOrder"
     SuggestionRecord:
-      allOf:
-        - $ref: "#/components/schemas/SuggestionWrite"
-        - type: object
-          required: [id]
-          properties:
-            id:
-              $ref: "#/components/schemas/SuggestionId"
-    PositionWrite:
-      description: On PUT, `key` must equal the path key (immutable).
-      allOf:
-        - $ref: "../client/openapi.yaml#/components/schemas/LabeledKey"
-        - type: object
-          required: [sort_order]
-          properties:
-            sort_order:
-              $ref: "#/components/schemas/SortOrder"
-      unevaluatedProperties: false
-    LoveStatusWrite:
+      type: object
       description: >
-        Two orders because the daily and 3-card screens list statuses differently.
-        On PUT, `key` must equal the path key (immutable). Any create, update or
-        delete bumps the daily `updated` / `version`.
-      allOf:
-        - $ref: "../client/openapi.yaml#/components/schemas/LoveStatus"
-        - type: object
-          required: [daily_sort_order, reading_sort_order]
-          properties:
-            daily_sort_order:
-              $ref: "#/components/schemas/SortOrder"
-            reading_sort_order:
-              $ref: "#/components/schemas/SortOrder"
-      unevaluatedProperties: false
+        A stored suggestion: GET item, PUT body and write response. On PUT, `id` must equal the
+        path id (immutable), so a GET record can be PUT back unchanged.
+      required: [id, category, text, sort_order]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/SuggestionId"
+        category:
+          description: Category key, or null for uncategorized (D10)
+          anyOf:
+            - $ref: "../client/openapi.yaml#/components/schemas/Key"
+            - type: "null"
+        text:
+          $ref: "#/components/schemas/ShortText"
+        sort_order:
+          $ref: "#/components/schemas/SortOrder"
+    PositionWrite:
+      type: object
+      description: On PUT, `key` must equal the path key (immutable).
+      required: [key, label, sort_order]
+      additionalProperties: false
+      properties:
+        key:
+          $ref: "../client/openapi.yaml#/components/schemas/Key"
+        label:
+          $ref: "#/components/schemas/ShortText"
+        sort_order:
+          $ref: "#/components/schemas/SortOrder"
+    LoveStatusWrite:
+      type: object
+      description: >
+        Two orders because the daily and 3-card screens list statuses differently. On PUT,
+        `key` must equal the path key (immutable). Any create, update or delete bumps the daily
+        `updated` / `version`.
+      required: [key, daily_label, reading_label, daily_sort_order, reading_sort_order]
+      additionalProperties: false
+      properties:
+        key:
+          $ref: "../client/openapi.yaml#/components/schemas/Key"
+        daily_label:
+          $ref: "#/components/schemas/ShortText"
+        reading_label:
+          $ref: "#/components/schemas/ShortText"
+        daily_sort_order:
+          $ref: "#/components/schemas/SortOrder"
+        reading_sort_order:
+          $ref: "#/components/schemas/SortOrder"
     AdminReadingConfig:
       type: object
       description: Reading config in write shapes, so each record can be read, edited and PUT back.
       required: [categories, situations, suggestions, positions, love_statuses]
+      additionalProperties: false
       properties:
         categories:
           type: array
@@ -1359,11 +1519,12 @@ components:
             $ref: "#/components/schemas/CategoryWrite"
         situations:
           type: array
-          description: Non-love situations only
+          description: Non-love situations only, including uncategorized ones (category null)
           items:
             $ref: "#/components/schemas/SituationWrite"
         suggestions:
           type: array
+          description: Every suggestion, including uncategorized ones (category null)
           items:
             $ref: "#/components/schemas/SuggestionRecord"
         positions:

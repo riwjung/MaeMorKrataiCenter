@@ -51,8 +51,8 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ## 3. Active In-Flight Work
 
-- **Active Spec**: None. SPEC-002a is `COMPLETED` (2026-11-26). Next: [`SPEC-002b`](docs/specs/SPEC-002b-master-data-admin-write.md) (`APPROVED`, `PASSED`, `complex`), ready for `gb-plan` once the owner has deployed 002a to staging and checked it (the frontend switch is separate work, D11).
-- **Active Plan**: None. Plans archived in `docs/plan-records/` (see section 6).
+- **Active Spec**: [`SPEC-002b`](docs/specs/SPEC-002b-master-data-admin-write.md) (`APPROVED`, `PASSED`, `complex`; amended by D15 2026-11-26). SPEC-002a is `COMPLETED` (2026-11-26).
+- **Active Plan**: None yet. Admin contract reviewed (D15, contract v0.3.0); next: `gb-plan` SPEC-002b (estimator). SPEC-002a plans are archived in `docs/plan-records/`.
 - **Current Task In-Flight**: None
 - **Active Battleground**: None
 
@@ -68,7 +68,7 @@ Owner steps for SPEC-002a (each needs the owner's approval; agents never run `[C
 
 4. [ ] Enable R2 on the Cloudflare account (needs a payment method; free tier), create the staging buckets, restore the commented `r2_buckets` blocks in both `wrangler.toml`, redeploy. `/health` should then return 200.
 5. [ ] Replace the Turnstile always-pass test secret on staging client with a real widget secret before any route uses Turnstile.
-6. [ ] `gb-plan` SPEC-002b (admin write). Before it, the admin contract (`docs/api/admin/openapi.yaml`) still names `admin-api-staging.maemorkratai.com` and needs the same review D12 did for the client. The frontend switch (outside the spec, D11) is live on the staging frontend since 2026-11-26 (`7b65334`, auto-deployed by Cloudflare from `main`): `https://mmk-frontend-client.maemorkratai.workers.dev` reads master data from the staging API with the bundled JSON as fallback (`<html data-master-data="api">` verified in headless Chrome); Vercel production still uses the bundled JSON; its 3-card result box that reads `source_message` / `source_line` must be removed or hidden (D12).
+6. [ ] `gb-plan` SPEC-002b (admin write). Admin contract review done 2026-11-26 (D15, v0.3.0). The frontend switch (outside the spec, D11) is live on the staging frontend since 2026-11-26 (`7b65334`, auto-deployed by Cloudflare from `main`): `https://mmk-frontend-client.maemorkratai.workers.dev` reads master data from the staging API with the bundled JSON as fallback (`<html data-master-data="api">` verified in headless Chrome); Vercel production still uses the bundled JSON; its 3-card result box that reads `source_message` / `source_line` must be removed or hidden (D12).
 7. [ ] Then the 3+1 reading engine (`TODO-003`).
 
 ### Leftovers & Technical Nuances
