@@ -16,9 +16,9 @@ All folders are maintained by the user. The backend scaffold was built by a frie
 
 | Folder | State |
 |---|---|
-| `frontend-client/` | Customer tarot site. Next.js 16 static export, live on Cloudflare Workers, no backend calls yet. |
+| `frontend-client/` | Customer tarot site. Next.js 16 static export. Vercel is production (bundled JSON). The Cloudflare Worker `mmk-frontend-client` auto-deploys from `main` and reads master data from the staging API, with the bundled JSON as fallback (`src/lib/master-data.ts`). |
 | `frontend-admin/` | Empty. Future dashboard, reader scoring page, content automation control. |
-| `backend/` | Rust Workers `client/` and `admin/` sharing D1/R2. Admin auth (SPEC-001) is done and tested; SPEC-002 (master data) is approved, not built. Nothing deployed yet. |
+| `backend/` | Rust Workers `client/` and `admin/` sharing D1 (R2 not enabled yet). SPEC-001 auth and SPEC-002a (master-data schema, seed, public GETs) are done and deployed to staging on `*.workers.dev`. SPEC-002b (admin writes) is being planned. **Current state and next steps: `backend/HANDOFF.md`.** |
 | `docs/` | Project context (English), API contracts, reading rules. |
 
 ## Read before working
