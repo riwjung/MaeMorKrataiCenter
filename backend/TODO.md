@@ -7,7 +7,7 @@
 > Rather than letting these ideas get lost or polluting active tasks, capture them here as **Proto-Specs** (Candidate Specs).
 > When the project is ready for its next cycle, **Spectre** reviews this file and graduates high-value proto-specs into formal specifications (`docs/specs/<spec-name>.md`).
 
-One register for both Workers (`client`, `admin`). Each item names the service(s) it touches. New items take the next free ID (`TODO-023`).
+One register for both Workers (`client`, `admin`). Each item names the service(s) it touches. New items take the next free ID (`TODO-040`).
 
 ---
 
@@ -57,6 +57,23 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 | `TODO-020` | Cache hit-ratio and miss-CPU observability (`P2-PS3`) | client | Low | PROPOSED | SPEC-002a plan audit | - |
 | `TODO-021` | Cross-origin write to a master-data path answers 403, not 405: document and test it | client | Low | PROPOSED | SPEC-002a verification | - |
 | `TODO-022` | Replace the `unsafe` no-op waker in `client/tests/support` with `Waker::noop()` | client | Low | PROPOSED | SPEC-002a verification | - |
+| `TODO-023` | DB-level guard against `category = 'love'` situations (`PS-P2-01`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-024` | Single-row reads on the update paths of taxonomy writes (`PS-P2-02`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-025` | Hoist the repeated write shapes of entity files (`PS-P2-03 and P4-PS-1`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-026` | Limits on record counts and on the ignored `missing_fields` size (`PS-P2-04 and P4-PS-3`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-027` | Public view check of scenario 22 (`PS-P2-05`) | both | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-028` | Retry on a concurrent change instead of 503 (`P3-PS1`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-029` | Normalized write responses (`P3-PS2`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-030` | Card rename helper (`P3-PS3`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-031` | Compute changed fields in SQL (`P4-PS-2`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-032` | Formatting D1 errors with `{e}` in the SPEC-001 admin adapter (`PS-p1-1`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-033` | Per-key order of admin love-status maps (`PS-p1-2`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-034` | Wrangler statement splitting in the `d1_write` harness (`PS-p1-3`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-035` | Smoke coverage of 403 and 503 (`P5-PS1`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-036` | Explicit 405 responses in `openapi.yaml` (`P5-PS2`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-037` | `--persist-to` and a password environment variable in `tools/create-user` (`P5-PS3`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-038` | A CI job for the admin smoke (`P5-PS4`) | both | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-039` | Generate the `ROUTES` table of `surface.rs` from the contract (`P5-PS5`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
 
 ---
 
@@ -348,6 +365,244 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
   - Use `Context::from_waker(Waker::noop())`, rerun `cargo test -p backend-client` and clippy.
 - **Graduation / Promotion Criteria**:
   - Next time `client/tests/support` is edited.
+
+### [TODO-023] DB-level guard against `category = 'love'` situations (`PS-P2-01`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `PS-P2-01` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: SPEC-002b says the schema needs no change, and a migration needs a new decision. The validator and the main-statement condition already reject it (scenario 15).
+- **Context & Problem Statement**:
+  A CHECK or trigger on `situations` (new migration plus a decision) so a validator bug cannot store a love situation that would shadow the derived love situations.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Add a `CHECK (category IS NOT 'love')` or an insert and update trigger in a new migration, with a D-record, and one D1 test that a direct `INSERT` fails.
+- **Graduation / Promotion Criteria**:
+  - The first bug or manual SQL edit that stores a love situation, or the next migration.
+
+### [TODO-024] Single-row reads on the update paths of taxonomy writes (`PS-P2-02`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `PS-P2-02` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: The cost is small at these table sizes and the read helper is shared with the GETs.
+- **Context & Problem Statement**:
+  The four taxonomy updates call `read::admin_reading_config(db)` (up to 6 statements) only to find one stored row.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Add one-row `SELECT`s per entity (p4 already uses `query_rows` with `row_json`) and use them in `update_category`, `update_situation`, `update_suggestion` and `update_position`.
+- **Graduation / Promotion Criteria**:
+  - D1 statement budget becomes tight, or the lists grow.
+
+### [TODO-025] Hoist the repeated write shapes of entity files (`PS-P2-03 and P4-PS-1`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `PS-P2-03 and P4-PS-1` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Each file owns its static SQL, and a macro or generic helper would hide the strings the D1 tests pin.
+- **Context & Problem Statement**:
+  Each entity file repeats a create, update and delete builder shape (p2) and a small path-key check in its route file; `write_ctx` itself is already shared in `routes/mod.rs`.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - After SPEC-002b, move the shared route helpers (`path_key`) into `routes/mod.rs`; keep SQL per entity.
+- **Graduation / Promotion Criteria**:
+  - A third copy of the same helper is needed, or a new entity is added.
+
+### [TODO-026] Limits on record counts and on the ignored `missing_fields` size (`PS-P2-04 and P4-PS-3`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `PS-P2-04 and P4-PS-3` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Out of scope for SPEC-002b; the category delete is constant size and the field is harmless.
+- **Context & Problem Statement**:
+  Nothing bounds how many categories, situations or suggestions an admin can create, and `missing_fields` on a daily write is accepted and ignored but bounded only by the 64 KiB body cap.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Add maximum counts per collection in the validators (with a contract change) and a length bound for `missing_fields`.
+- **Graduation / Promotion Criteria**:
+  - A UI or script creates enough records to slow the reads, or the contract is revised.
+
+### [TODO-027] Public view check of scenario 22 (`PS-P2-05`)
+- **Status**: `PROPOSED`
+- **Service**: both
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `PS-P2-05` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: The check needs the client assembly code, which `admin` cannot link (D16).
+- **Context & Problem Statement**:
+  Scenario 22 is asserted on the admin write side only (love situations move to the uncategorized list); the public read model is checked by SPEC-002a scenario A1.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - A small cross-crate test or a smoke step that deletes category `love` on a throwaway state and reads `uncategorized_situations` through the client Worker. Related to `TODO-019`.
+- **Graduation / Promotion Criteria**:
+  - The public read model or the category delete changes.
+
+### [TODO-028] Retry on a concurrent change instead of 503 (`P3-PS1`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `P3-PS1` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: D06 and about 3 admins make it rare; nothing persists, so a client retry is safe.
+- **Context & Problem Statement**:
+  A batch that applied nothing and that no rule explains (a change between the two reads) answers 503.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Re-run the read and the check once before answering 503.
+- **Graduation / Promotion Criteria**:
+  - A 503 of this kind is seen in the logs.
+
+### [TODO-029] Normalized write responses (`P3-PS2`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `P3-PS2` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: The contract allows the current shape; normalizing needs the key list on create and one more read per write.
+- **Context & Problem Statement**:
+  POST and PUT answer with the accepted record, while GET returns every current love-status key (with `null`).
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Return the stored record in the GET shape from POST and PUT of cards and daily entries.
+- **Graduation / Promotion Criteria**:
+  - The admin UI needs the full map after a write.
+
+### [TODO-030] Card rename helper (`P3-PS3`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `P3-PS3` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: No admin UI exists yet and the spec defines rename as a manual sequence.
+- **Context & Problem Statement**:
+  Keys are immutable, so renaming a card means create, move the daily and art entries, then delete.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - One endpoint or a documented script that does the three steps in one batch.
+- **Graduation / Promotion Criteria**:
+  - The admin UI needs a rename.
+
+### [TODO-031] Compute changed fields in SQL (`P4-PS-2`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `P4-PS-2` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Needs a second diff implementation and long SQL (battleground 01 of p4); p1 also chose the pre-read.
+- **Context & Problem Statement**:
+  Audit `changed_fields` come from a Rust pre-read and diff (`write::changed_fields`); a SQL diff would need no pre-read.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Compute the diff inside the audit statement from the old and new values.
+- **Graduation / Promotion Criteria**:
+  - The pre-read becomes a statement-budget or latency problem.
+
+### [TODO-032] Formatting D1 errors with `{e}` in the SPEC-001 admin adapter (`PS-p1-1`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `PS-p1-1` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: No current call does it.
+- **Context & Problem Statement**:
+  `worker_env.rs` builds 503 details with `format!("...: {e}")` on `worker::Error`, which is safe, but a future `{}` on a bare `D1Error` throws in wasm.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Add a review rule or a helper that formats D1 errors with `Debug`.
+- **Graduation / Promotion Criteria**:
+  - A new adapter formats a D1 error.
+
+### [TODO-033] Per-key order of admin love-status maps (`PS-p1-2`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `PS-p1-2` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: The contract does not fix an order for admin maps.
+- **Context & Problem Statement**:
+  Admin maps serialize alphabetically (`BTreeMap`) while the public maps follow love-status order.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Serialize admin maps in the daily or reading order of the statuses.
+- **Graduation / Promotion Criteria**:
+  - The admin UI wants screen order.
+
+### [TODO-034] Wrangler statement splitting in the `d1_write` harness (`PS-p1-3`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `PS-p1-3` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: p1 tests use no such text; p2 to p4 keep test texts free of `;` (p4 also tests quotes, JSON and SQL text).
+- **Context & Problem Statement**:
+  A literal with `;` inside text relies on wrangler's SQL splitter respecting quotes in `run_stmts`.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Verify the splitter with a text that contains `;`, or run each statement through `--command`.
+- **Graduation / Promotion Criteria**:
+  - A test needs a text with `;`.
+
+### [TODO-035] Smoke coverage of 403 and 503 (`P5-PS1`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `P5-PS1` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Both need a test-only hook in the Worker or a signed test token; host and `d1_write` tests cover them (scenarios 9, 10, 25).
+- **Context & Problem Statement**:
+  `make smoke-admin-local` cannot test 403 (login refuses `user` and inactive accounts, so no token exists) or 503 (no failure injection).
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - A dev-only token minting route or a failure switch, behind `ENVIRONMENT = dev`.
+- **Graduation / Promotion Criteria**:
+  - A 403 or 503 regression slips past the host tests.
+
+### [TODO-036] Explicit 405 responses in `openapi.yaml` (`P5-PS2`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `P5-PS2` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: About 30 contract edits for no behavior change; needs a decision.
+- **Context & Problem Statement**:
+  D15 states the 405 rule once in `info.description`; a shared `MethodNotAllowed` response referenced from every path would let generated clients see it.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Add the response component and reference it from every path.
+- **Graduation / Promotion Criteria**:
+  - A generated client is introduced.
+
+### [TODO-037] `--persist-to` and a password environment variable in `tools/create-user` (`P5-PS3`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `P5-PS3` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: A tool change outside SPEC-002b; the snapshot approach is safe.
+- **Context & Problem Statement**:
+  The admin smoke could use an isolated state and drop the snapshot and restore logic.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Add both options to `tools/create-user` and use `--persist-to` in `scripts/smoke-admin-master-data.sh`.
+- **Graduation / Promotion Criteria**:
+  - The snapshot restore fails in practice or the smoke is run in CI.
+
+### [TODO-038] A CI job for the admin smoke (`P5-PS4`)
+- **Status**: `PROPOSED`
+- **Service**: both
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `P5-PS4` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Needs `worker-build` and wrangler in CI and several minutes of build; the D1 SQL tests already run in `d1-tests`.
+- **Context & Problem Statement**:
+  The local smoke is the owner's pre-deploy check and is not in CI.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - A manual or nightly workflow that runs `make smoke-admin-local`.
+- **Graduation / Promotion Criteria**:
+  - A deploy breaks that the host and D1 tests did not catch.
+
+### [TODO-039] Generate the `ROUTES` table of `surface.rs` from the contract (`P5-PS5`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-27
+- **Discovered By / During**: SPEC-002b plan audit (candidate `P5-PS5` of the SPEC-002b plans)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Needs a YAML parser dependency or a build step for little gain. Related to `TODO-019`.
+- **Context & Problem Statement**:
+  Today the test hardcodes the route table and a drift test compares it with `openapi.yaml`.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Generate the table in a build step, or fold it into the conformance test of `TODO-019`.
+- **Graduation / Promotion Criteria**:
+  - `TODO-019` is graduated.
 
 ---
 

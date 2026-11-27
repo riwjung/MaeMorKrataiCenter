@@ -9,8 +9,8 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ## 1. Executive Summary & Progress
 
-- **Project Status**: `IDLE (Verified)` · SPEC-002a verified and deployed to staging 2026-11-26 (admin `7de18622`, client `691103c7`); D13 checks pass; miss CPU above the 10 ms target, accepted for now (D14)
-- **Last Updated**: 2026-11-26
+- **Project Status**: `PLANNED (SPEC-002b plans p1 to p5 written and audited 2026-11-27; next: /gb-execute on p1 task 01)` · SPEC-002a verified and deployed to staging 2026-11-26 (admin `7de18622`, client `691103c7`); D13 checks pass; miss CPU above the 10 ms target, accepted for now (D14)
+- **Last Updated**: 2026-11-27
 - **Owner**: the project owner, alone since 2026-11-24 (frontend and backend). The scaffold was built by a friend who has stopped.
 - **Active Session Agent**: Developer + Claude Code
 - **Progress Snapshot**: Both Workers exist; 98 tests pass (11 more D1 tests behind `make test-d1`) and both build for wasm32 on the owner's Mac (2026-11-26). `admin` has complete auth (SPEC-001). `client` now also serves the four public master-data GETs from D1 (SPEC-002a, local only until the owner deploys). Staging runs on `*.workers.dev` with D1 (no R2 yet) and still holds the pre-SPEC-002a code, schema and no seed; prod is not deployed and there is no custom domain.
@@ -52,7 +52,7 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 ## 3. Active In-Flight Work
 
 - **Active Spec**: [`SPEC-002b`](docs/specs/SPEC-002b-master-data-admin-write.md) (`APPROVED`, `PASSED`, `complex`; amended by D15 2026-11-26). SPEC-002a is `COMPLETED` (2026-11-26).
-- **Active Plan**: None yet. Admin contract reviewed (D15, contract v0.3.0); next: `gb-plan` SPEC-002b (estimator). SPEC-002a plans are archived in `docs/plan-records/`.
+- **Active Plan**: SPEC-002b plans written and audited 2026-11-27 (verdict ALIGNED, see [`SPEC-002b-PLAN-AUDIT`](docs/plans/SPEC-002b-PLAN-AUDIT.md); estimate in [`SPEC-002b-ESTIMATE`](docs/plans/SPEC-002b-ESTIMATE.md)): `SPEC-002b-p1-foundation-read` (9 tasks), `-p2-taxonomy-writes` (8), `-p3-cards-art-love` (8), `-p4-daily-writes` (6), `-p5-integration-docs` (6). Execute strictly in order p1, p2, p3, p4, p5 and, inside a plan, task 01 upward, one fresh executor per task (p3 and p4 both edit `master_data/mod.rs`). Next: `/gb-execute` on p1 `01_SHARED_CRATE`. The plans were not compiled; a compile or clippy error found by an executor is a plan defect to report, not to patch. Proto-spec candidates of the plans are `TODO-023` to `TODO-039`. SPEC-002a plans are archived in `docs/plan-records/`.
 - **Current Task In-Flight**: None
 - **Active Battleground**: None
 
@@ -68,11 +68,11 @@ Owner steps for SPEC-002a (each needs the owner's approval; agents never run `[C
 
 4. [ ] Enable R2 on the Cloudflare account (needs a payment method; free tier), create the staging buckets, restore the commented `r2_buckets` blocks in both `wrangler.toml`, redeploy. `/health` should then return 200.
 5. [ ] Replace the Turnstile always-pass test secret on staging client with a real widget secret before any route uses Turnstile.
-6. [ ] `gb-plan` SPEC-002b (admin write). Admin contract review done 2026-11-26 (D15, v0.3.0). The frontend switch (outside the spec, D11) is live on the staging frontend since 2026-11-26 (`7b65334`, auto-deployed by Cloudflare from `main`): `https://mmk-frontend-client.maemorkratai.workers.dev` reads master data from the staging API with the bundled JSON as fallback (`<html data-master-data="api">` verified in headless Chrome); Vercel production still uses the bundled JSON; its 3-card result box that reads `source_message` / `source_line` must be removed or hidden (D12).
+6. [ ] `gb-execute` SPEC-002b (admin write), plans p1 to p5 in order (planned and audited 2026-11-27). Admin contract review done 2026-11-26 (D15, v0.3.0). The frontend switch (outside the spec, D11) is live on the staging frontend since 2026-11-26 (`7b65334`, auto-deployed by Cloudflare from `main`): `https://mmk-frontend-client.maemorkratai.workers.dev` reads master data from the staging API with the bundled JSON as fallback (`<html data-master-data="api">` verified in headless Chrome); Vercel production still uses the bundled JSON; its 3-card result box that reads `source_message` / `source_line` must be removed or hidden (D12).
 7. [ ] Then the 3+1 reading engine (`TODO-003`).
 
 ### Leftovers & Technical Nuances
-- **Leftover Tasks**: `TODO-006` items 2–5 (HTTPS URL guard, redacted security logs, login timing parity, `cargo-audit`). SPEC-002a follow-ups: `TODO-015` to `TODO-022` (see TODO.md).
+- **Leftover Tasks**: `TODO-006` items 2–5 (HTTPS URL guard, redacted security logs, login timing parity, `cargo-audit`). SPEC-002a follow-ups: `TODO-015` to `TODO-022`; SPEC-002b plan candidates: `TODO-023` to `TODO-039` (see TODO.md).
 - **Known Blockers / Warnings**:
   - Staging: D1 `maemorkratai-db-staging` (`f920237f-…`, APAC); Workers `https://maemorkratai-backend-admin-staging.maemorkratai.workers.dev` and `https://maemorkratai-backend-client-staging.maemorkratai.workers.dev`. `JWT_ISSUER` / `JWKS_URL` point at the admin workers.dev URL. Secrets are set; the owner keeps the generated values (pepper, KEK, owner password) in a private file outside the repo.
   - Staging has no R2 bindings (R2 not enabled on the account); the blocks are commented in both `wrangler.toml`.
