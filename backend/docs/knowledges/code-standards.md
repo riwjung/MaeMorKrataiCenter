@@ -50,6 +50,9 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 - 2026-11-27 SPEC-002b-p2-taxonomy-writes: Audit metadata built in SQL (`json_object`) must stay byte-identical to `AuditSpec::metadata_json()`; a D1 test compares both for every SQL-built row (enforced by: `scenario_21_deleting_work_writes_seven_audit_rows_and_uncategorizes_its_items`).
 - 2026-11-27 SPEC-002b-p2-taxonomy-writes: Entity plans reuse p1's `all_fields` and `changed_fields` for audit field lists and add no private diff module (enforced by: review only).
 - 2026-11-27 SPEC-002b-p2-taxonomy-writes: Per-topic test modules live in `tests/<binary>/<topic>/<entity>.rs` under the topic file, so plans that run in parallel never edit the same test file (enforced by: review only).
+- 2026-11-27 SPEC-002b-p3-cards-art-love: A rule that no constraint enforces goes into the WHERE of the main statement (INSERT ... SELECT ... WHERE, UPDATE ... WHERE), never into a separate check statement. When the batch is not applied, the store reads the facts and runs the same pure check as before the write; a not-applied write that no rule explains is 503. Each such WHERE has an applied and a not-applied test on local D1 (enforced by: admin/tests/d1_write/cards.rs).
+- 2026-11-27 SPEC-002b-p3-cards-art-love: Store rules shared by the D1 and memory adapters live in one pure module (master_data::card_rules), called by both (enforced by: review only).
+- 2026-11-27 SPEC-002b-p3-cards-art-love: Route handler code added to a route file owned by another plan goes in a private writes module at the end of that file, so its use lines cannot collide (enforced by: review only).
 
 ## Patterns from SPEC-002a (client read path)
 

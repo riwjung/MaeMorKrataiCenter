@@ -90,4 +90,4 @@ Expected: task 01 may find `card_rules` missing (it adds it); every other line i
 - [x] `05_SCENARIO_TESTS.md`: 13 host scenario tests, ends red `[sonnet/medium]`
 - [x] `06_ROUTES.md`: nine write routes; turns task 05 green `[sonnet/medium]`
 - [x] `07_D1_WRITE_TESTS.md`: 10 real-local-D1 tests, red by mutation `[sonnet/medium]`
-- [ ] `08_DOCUMENTATION.md`: feature doc section, code-standards learned rules, architecture sentence `[sonnet/medium]`
+- [x] `08_DOCUMENTATION.md`: feature doc section, code-standards learned rules, architecture sentence `[sonnet/medium]`
