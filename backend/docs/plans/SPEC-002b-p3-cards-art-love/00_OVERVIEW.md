@@ -81,7 +81,7 @@ Expected: task 01 may find `card_rules` missing (it adds it); every other line i
 ## 5. Task Manifest
 > **Execution Policy**: Each task below MUST be executed by a dedicated, fresh **Executor / Coder** agent. Before execution, each agent must read this `00_OVERVIEW.md` file first. Strictly 1 agent per 1 task. A compile, clippy or rustfmt error in supplied code is a plan defect to report, never fixed with `#[allow]`.
 > Each line ends with the executor tier: `[model/effort]`. Tasks run in order; each is read together with this file. Execution needs p1 merged; it does not need p2 or p4.
-- [ ] `01_CARD_RULES_AND_VALIDATION.md`: facts and checks for cards, art entries and love statuses; `Validate` impls; 8 unit tests `[sonnet/medium]`
+- [x] `01_CARD_RULES_AND_VALIDATION.md`: facts and checks for cards, art entries and love statuses; `Validate` impls; 8 unit tests `[sonnet/medium]`
 - [ ] `02_CARD_STORE.md`: card writes in the D1 and memory adapters, shared D1 helpers; 6 unit tests `[sonnet/medium]`
 - [ ] `03_CARD_ART_STORE.md`: art entry writes in both adapters; 3 unit tests `[sonnet/medium]`
 - [ ] `04_LOVE_STATUS_STORE.md`: love-status writes with `NULL`-row cleanup and daily bump; 3 unit tests `[sonnet/medium]`

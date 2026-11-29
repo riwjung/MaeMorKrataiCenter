@@ -1,6 +1,7 @@
 //! Admin master-data management (SPEC-002b): write shapes, validation, the write engine,
 //! the store port and the routes.
 
+pub mod card_rules;
 pub mod daily_version;
 pub mod extract;
 pub mod model;

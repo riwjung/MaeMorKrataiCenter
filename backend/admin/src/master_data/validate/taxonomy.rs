@@ -72,6 +72,17 @@ impl super::Validate for crate::master_data::model::PositionWrite {
     }
 }
 
+/// Love statuses (plan SPEC-002b-p3). Tested in `validate::cards::tests`.
+impl super::Validate for crate::master_data::model::LoveStatusWrite {
+    fn validate(&self) -> Result<(), super::Violation> {
+        super::text::key("key", &self.key)?;
+        super::text::short_text("daily_label", &self.daily_label)?;
+        super::text::short_text("reading_label", &self.reading_label)?;
+        super::text::sort_order("daily_sort_order", self.daily_sort_order)?;
+        super::text::sort_order("reading_sort_order", self.reading_sort_order)
+    }
+}
+
 #[cfg(test)]
 mod core_taxonomy_tests {
     use crate::master_data::model::{
