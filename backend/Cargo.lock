@@ -123,6 +123,7 @@ dependencies = [
  "backend-master-data",
  "base64",
  "bytes",
+ "d1-local",
  "getrandom 0.2.17",
  "hmac",
  "http",

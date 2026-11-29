@@ -14,7 +14,7 @@ SHELL := /bin/bash
 	test-d1 migrate-local migrate-staging migrate-prod create-user \
 	seed-build seed-local seed-staging seed-prod \
 	cf-whoami cf-bootstrap cf-secret cf-dry-run deploy-staging deploy-prod
-.PHONY: test-d1-read smoke-local
+.PHONY: test-d1-read smoke-local test-d1-write
 
 help: ## List all targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -41,6 +41,14 @@ test-d1-read: seed-build ## Run the client master-data SQL against a real local 
 
 # p1 owns the test-d1 recipe; this recipe-less line only adds the client SQL check as a prerequisite.
 test-d1: test-d1-read
+
+# Runs the admin master-data SQL (admin read batches, anchored write batch, daily bump, error
+# classification) on isolated local D1 under target/tmp/d1 through the d1-local crate, with
+# the real migrations and seed. Plans p2, p3 and p4 add their modules to the same binary.
+test-d1-write: seed-build ## Run the admin master-data SQL against a real local D1 (SQLite)
+	cargo test -p backend-admin --test d1_write -- --ignored --test-threads=1
+
+test-d1: test-d1-write
 
 build-admin: ## Build the admin Worker bundle
 	cd admin && worker-build --release

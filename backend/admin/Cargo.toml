@@ -46,4 +46,5 @@ web-sys = { version = "0.3", features = [
 ] }
 
 [dev-dependencies]
+d1-local = { path = "../tools/d1-local" }
 tower = { version = "0.5", features = ["util"] }
