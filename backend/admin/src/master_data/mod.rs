@@ -4,6 +4,8 @@
 pub mod daily_version;
 pub mod extract;
 pub mod model;
+pub mod read;
+pub mod routes;
 pub mod store;
 pub mod validate;
 pub mod write;
