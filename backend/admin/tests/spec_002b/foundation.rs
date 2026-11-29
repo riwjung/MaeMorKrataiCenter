@@ -46,9 +46,11 @@ fn admin_gets_return_write_shapes_with_no_store() {
     );
 
     let (_, _, body) = app.send(Method::GET, "/v1/admin/card-art", Some(&token), None);
-    let art: Vec<CardArtWrite> = serde_json::from_value(body.clone()).unwrap();
+    // `CardArtManifest` (contract v0.3.0): an object with the single key `cards`, not an array.
+    assert_eq!(body.as_object().map(|keys| keys.len()), Some(1), "{body}");
+    let art: Vec<CardArtWrite> = serde_json::from_value(body["cards"].clone()).unwrap();
     assert_eq!(art.len(), 1);
-    assert_eq!(body[0]["renderedWidth"], 600);
+    assert_eq!(body["cards"][0]["renderedWidth"], 600);
 
     let (_, _, body) = app.send(Method::GET, "/v1/admin/reading-config", Some(&token), None);
     let config: AdminReadingConfig = serde_json::from_value(body.clone()).unwrap();

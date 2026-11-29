@@ -86,7 +86,7 @@ Expected: task 01 may find `card_rules` missing (it adds it); every other line i
 - [x] `02_CARD_STORE.md`: card writes in the D1 and memory adapters, shared D1 helpers; 6 unit tests `[sonnet/medium]`
 - [x] `03_CARD_ART_STORE.md`: art entry writes in both adapters; 3 unit tests `[sonnet/medium]`
 - [x] `04_LOVE_STATUS_STORE.md`: love-status writes with `NULL`-row cleanup and daily bump; 3 unit tests `[sonnet/medium]`
-- [ ] `04b_ADMIN_READ_CONTRACT_FIX.md`: `GET /v1/admin/card-art` answers `{"cards": [...]}` per contract v0.3.0 (fixes a p1 contract mismatch found at p3 task 05; one new struct, one handler, one p1 test, one doc row) `[sonnet/medium]`
+- [x] `04b_ADMIN_READ_CONTRACT_FIX.md`: `GET /v1/admin/card-art` answers `{"cards": [...]}` per contract v0.3.0 (fixes a p1 contract mismatch found at p3 task 05; one new struct, one handler, one p1 test, one doc row) `[sonnet/medium]`
 - [ ] `05_SCENARIO_TESTS.md`: 13 host scenario tests, ends red `[sonnet/medium]`
 - [ ] `06_ROUTES.md`: nine write routes; turns task 05 green `[sonnet/medium]`
 - [ ] `07_D1_WRITE_TESTS.md`: 10 real-local-D1 tests, red by mutation `[sonnet/medium]`

@@ -121,6 +121,15 @@ pub struct CardArtWrite {
     pub bytes: i64,
 }
 
+/// Body of `GET /v1/admin/card-art`: the client `CardArtManifest` (`{"cards": [..]}`, contract
+/// v0.3.0) with every item in `CardArtWrite` shape. The store returns the bare list; the
+/// route wraps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdminCardArtManifest {
+    pub cards: Vec<CardArtWrite>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CategoryWrite {

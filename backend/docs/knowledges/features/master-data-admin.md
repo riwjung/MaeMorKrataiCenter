@@ -34,7 +34,7 @@ All four need a bearer token of an active user with role `admin`. A missing toke
 | :--- | :--- | :--- |
 | `GET /v1/admin/cards` | `Vec<CardWrite>` | `sort_order`, then `id`. |
 | `GET /v1/admin/daily-cards` | `AdminDailyDocument` | Entries by `sort_order`, then `card_id`. |
-| `GET /v1/admin/card-art` | `Vec<CardArtWrite>` | `sort_order`, then `id`. |
+| `GET /v1/admin/card-art` | `AdminCardArtManifest`: the object `{"cards": [CardArtWrite, ...]}` (the client `CardArtManifest`) | `sort_order`, then `id`. |
 | `GET /v1/admin/reading-config` | `AdminReadingConfig` | Categories, situations and positions by `sort_order`, then `key`. Suggestions by `sort_order`, then `id`. Love statuses by `reading_sort_order`, then `key`. |
 
 Rules from `master_data/read.rs`:
@@ -43,6 +43,7 @@ Rules from `master_data/read.rs`:
 - `missing_fields` on a daily entry lists the `null` texts as `content.love_by_status.<key>`, in daily love-status order (`daily_sort_order`, then `key`).
 - The reading config lists every stored situation and every suggestion, including uncategorized ones (D10). Love situations are the love statuses, so the situations table has none.
 - `card-art` takes its `sort_order` from the card row.
+- `GET /v1/admin/card-art` is an object with the key `cards`, as contract v0.3.0 requires (`CardArtManifest`); the other three GETs answer their document directly (`GET /v1/admin/cards` is a bare array of `CardWrite`). The store method `admin_card_art` and `assemble_admin_card_art` return the bare `Vec<CardArtWrite>`; `routes/card_art.rs` wraps it in `AdminCardArtManifest`.
 
 D1 cost per request: 2 auth queries plus one batch. The batches are `READING_CARDS_BATCH` (2 statements), `DAILY_CARDS_BATCH` (3), `CARD_ART_BATCH` (1) and `READING_CONFIG_BATCH` (5). The worst case is 7 queries, well under the Free plan limit of 50.
 

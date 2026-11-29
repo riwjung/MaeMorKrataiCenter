@@ -1,5 +1,6 @@
 //! `/v1/admin/card-art` (SPEC-002b-p3 adds POST, PUT and DELETE here).
 
+use crate::master_data::model::AdminCardArtManifest;
 use crate::master_data::routes::respond;
 use crate::middleware::auth::RequireAdmin;
 use crate::middleware::security::RequestId;
@@ -19,9 +20,10 @@ pub async fn get_admin_card_art(
     State(ports): State<AppPorts>,
     Extension(req_id): Extension<RequestId>,
 ) -> Response {
+    let result = ports.master_data.admin_card_art().await;
     respond(
         StatusCode::OK,
-        ports.master_data.admin_card_art().await,
+        result.map(|cards| AdminCardArtManifest { cards }),
         &req_id,
     )
 }
