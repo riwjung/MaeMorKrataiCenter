@@ -243,9 +243,11 @@ fn scenario_21_deleting_work_writes_seven_audit_rows_and_uncategorizes_its_items
         .map(|row| row["id"].as_str().unwrap().to_string())
         .collect();
     assert_eq!(ids.len(), 7, "audit ids must be distinct");
-    for id in &ids {
-        assert_uuid_shaped(id);
+    // The six moved-item rows get `randomblob` UUIDs; the category's own row uses the passed id.
+    for row in &audit[..6] {
+        assert_uuid_shaped(row["id"].as_str().unwrap());
     }
+    assert_eq!(audit[6]["id"], "audit-1");
 }
 
 #[test]
