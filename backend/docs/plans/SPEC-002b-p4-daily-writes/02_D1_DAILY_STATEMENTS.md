@@ -20,7 +20,7 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 ## 1. Action Items
 - [ ] Preflight: `admin/src/adapters/d1_master_data/daily.rs` exists and contains `DAILY_BUMP_SQL` and `daily_bump_stmt(today, audit_id)` (p1, anchored on the audit id). `grep -n "create_daily_card\|update_daily_card\|delete_daily_card\|update_daily_metadata" admin/src/adapters/d1_master_data/mod.rs` shows the four delegations of the `MasterDataStore` impl to the free functions of this file (A9). `run_guarded`, `query_rows`, `WriteKind`, `new_audit_id` exist (A6, A8). Stop and report if a check fails.
 - [ ] Append the test module `write_tests` to `daily.rs` (below p1's code and below p1's own test module, if any), see the red run
-- [ ] Insert the production block directly below `daily_bump_stmt` (above any `#[cfg(test)]`), merging `use` lines
+- [ ] Delete p1's four stub functions (`create_daily_card`, `update_daily_card`, `delete_daily_card`, `update_daily_metadata`, each ending in `Err(not_implemented(...))`) and p1's line `use crate::master_data::store::not_implemented;`, then insert the production block directly below `daily_bump_stmt` (above any `#[cfg(test)]`), merging `use` lines. The stubs stay through the red run (the lib must compile) and are removed only in the implementation step, because the block defines the same four names
 - [ ] Green, standards check, `make check` (wasm32)
 
 How it works (battlegrounds `01-changed-fields-and-404`, `02-love-text-rows`, `03-write-response`; p1's anchored-batch rules from its battleground `04_WRITE_ENGINE_error-mapping`):
@@ -353,9 +353,9 @@ Expected: FAIL to compile with `cannot find function 'plan_create' in this scope
 
 ## 5. Implementation
 
-### File: `admin/src/adapters/d1_master_data/daily.rs` (insert directly below `daily_bump_stmt`)
+### File: `admin/src/adapters/d1_master_data/daily.rs` (first delete p1's four stub functions, the block from `pub async fn create_daily_card(` to the closing brace of `update_daily_metadata`, located directly below `daily_bump_stmt`; then insert the block below it, directly below `daily_bump_stmt`)
 
-Imports to merge into the top of the file (skip any line whose item is already imported):
+Imports to merge into the top of the file (skip any line whose item is already imported; DELETE the line `use crate::master_data::store::not_implemented;`, nothing uses it any more and clippy runs with `-D warnings`; REPLACE p1's line `use crate::master_data::write::WriteCtx;` with the `use crate::master_data::write::{...};` line below, so `WriteCtx` is imported once):
 ```rust
 use super::error_map::WriteKind;
 use super::stmt::{SqlParam, SqlStmt};

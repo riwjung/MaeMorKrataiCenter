@@ -22,8 +22,8 @@ Battleground: `docs/battlegrounds/SPEC-002b-p2-taxonomy-writes/06-category-delet
 
 ## 1. Action Items
 - [ ] Append three tests to `admin/tests/spec_002b/taxonomy/categories.rs` and five to `admin/tests/d1_write/taxonomy/categories.rs`; add one unit test to the test module of `admin/src/adapters/d1_master_data/categories.rs`
-- [ ] Edit `admin/src/adapters/d1_master_data/categories.rs` (constants, `delete_category_stmts`, the free function `delete_category`)
-- [ ] Edit `admin/src/adapters/memory_master_data/categories.rs` (the free function `delete_category`)
+- [ ] Edit `admin/src/adapters/d1_master_data/categories.rs` (constants, `delete_category_stmts`; REPLACE p1's `delete_category` stub, kept by task 02, with the real function; remove the now unused `not_implemented` import)
+- [ ] Edit `admin/src/adapters/memory_master_data/categories.rs` (REPLACE p1's `delete_category` stub, kept by task 02, with the real function; remove the now unused `not_implemented` import)
 - [ ] Edit `admin/src/master_data/routes/categories.rs` (DELETE route)
 - [ ] Red, implement, green, standards check
 
@@ -386,7 +386,7 @@ pub fn delete_category_stmts(ctx: &WriteCtx, key: &str, audit_id: &str) -> Vec<S
 }
 ```
 
-### File: `admin/src/adapters/d1_master_data/categories.rs` (edit 3 of 3: add after `update_category`)
+### File: `admin/src/adapters/d1_master_data/categories.rs` (edit 3 of 4: REPLACE the whole `delete_category` stub (the doc comment `/// p1's stub, unchanged ...` and the function with `Err(not_implemented("delete_category"))`, located after `update_category`) with this function; do not leave two `delete_category` functions)
 ```rust
 pub async fn delete_category(db: &D1MasterData, ctx: &WriteCtx, key: &str) -> Result<(), AppError> {
     let audit_id = new_audit_id();
@@ -399,7 +399,12 @@ pub async fn delete_category(db: &D1MasterData, ctx: &WriteCtx, key: &str) -> Re
 }
 ```
 
-### File: `admin/src/adapters/memory_master_data/categories.rs` (add at the end of the file)
+### File: `admin/src/adapters/d1_master_data/categories.rs` (edit 4 of 4: delete this import line, `not_implemented` is no longer used and clippy runs with `-D warnings`)
+```diff
+-use crate::master_data::store::not_implemented;
+```
+
+### File: `admin/src/adapters/memory_master_data/categories.rs` (edit 1 of 2: REPLACE the whole `delete_category` stub (the doc comment `/// p1's stub, unchanged ...` and the function with `Err(not_implemented("delete_category"))`, at the end of the file) with this function; do not leave two `delete_category` functions)
 ```rust
 /// D10 on the memory adapter: same moves and the same audit order as the D1 batch
 /// (situations by `sort_order` then key, suggestions by `sort_order` then id, the category last).
@@ -451,6 +456,11 @@ pub fn delete_category(store: &MemoryMasterData, ctx: &WriteCtx, key: &str) -> R
         Ok(((), audits))
     })
 }
+```
+
+### File: `admin/src/adapters/memory_master_data/categories.rs` (edit 2 of 2: delete this import line, `not_implemented` is no longer used)
+```diff
+-use crate::master_data::store::not_implemented;
 ```
 
 ### File: `admin/src/master_data/routes/categories.rs` (edits: a new handler and the route; the imports stay as they are, `.delete(...)` is a method of the `MethodRouter` that `put(...)` returns)

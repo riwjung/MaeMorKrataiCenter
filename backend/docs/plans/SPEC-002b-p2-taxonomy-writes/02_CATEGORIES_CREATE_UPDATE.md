@@ -20,8 +20,8 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 ## 1. Action Items
 - [ ] Replace `admin/tests/spec_002b/taxonomy.rs` (harness helpers, `mod categories;`) and create `admin/tests/spec_002b/taxonomy/categories.rs`
 - [ ] Replace `admin/tests/d1_write/taxonomy.rs` (`ctx()`, `mod categories;`) and create `admin/tests/d1_write/taxonomy/categories.rs`
-- [ ] Replace `admin/src/adapters/d1_master_data/categories.rs` (builders, helpers, inherent methods, unit tests)
-- [ ] Replace `admin/src/adapters/memory_master_data/categories.rs`
+- [ ] Edit `admin/src/adapters/d1_master_data/categories.rs` in two steps: append the unit tests below p1's stubs (red), then replace everything above the test module with the builders, `create_category`, `update_category` and p1's `delete_category` stub (implementation). p1's three stubs stay in the file at red, because `adapters/d1_master_data/mod.rs` still calls all three; the `delete_category` stub survives until task 06
+- [ ] Replace `admin/src/adapters/memory_master_data/categories.rs` (p1's `delete_category` stub is kept until task 06)
 - [ ] Replace `admin/src/master_data/routes/categories.rs`
 - [ ] Red, implement, green, standards check
 
@@ -431,7 +431,8 @@ fn a_failing_audit_insert_rolls_back_the_update() {
 }
 ```
 
-### File: `admin/src/adapters/d1_master_data/categories.rs` (step 1 of 2: replace the whole file with only this test module; the production code follows in section 5)
+### File: `admin/src/adapters/d1_master_data/categories.rs` (step 1 of 2: KEEP p1's file as it is (header, imports and the three stubs `create_category`, `update_category`, `delete_category`) and append this test module at the very end; the production code follows in section 5)
+Do not delete anything: `adapters/d1_master_data/mod.rs` calls `categories::{create,update,delete}_category`, so the lib must keep compiling at red.
 ```rust
 #[cfg(test)]
 mod tests {
@@ -486,7 +487,6 @@ mod tests {
             SqlParam::Text(t) if t == r#"{"entity":"category","key":"work","action":"update","changed_fields":["label"]}"#
         ));
     }
-
 }
 ```
 
@@ -496,11 +496,11 @@ cargo test -p backend-admin --lib categories
 cargo test -p backend-admin --test spec_002b taxonomy::categories --no-run
 cargo test -p backend-admin --test d1_write taxonomy::categories --no-run
 ```
-Expected: the first command FAILS to compile with `error[E0425]: cannot find function create_category_stmts in this scope` (also `update_category_stmts` and the unresolved items of `use super::*`). The third FAILS to compile with `error[E0432]: unresolved import backend_admin::adapters::d1_master_data::categories::create_category_stmts`. The second builds (the test files only use HTTP), so its red is a run, not a build: `cargo test -p backend-admin --test spec_002b taxonomy::categories` reports 6 failed and 1 passed. The six fail on `left: 404` against the expected 201, 409, 400 or 200 because the routes are still the empty p1 router; `scenario_18_put_to_an_unknown_category_is_404_and_writes_nothing` passes by accident because the fallback also answers 404 `NOT_FOUND`.
+Expected: the lib itself still compiles at red (p1's three stubs are in the D1 file, so `mod.rs` resolves them). The first command FAILS to compile only in its test target (`backend-admin` lib test build) with `error[E0425]: cannot find function create_category_stmts in this scope` (also `update_category_stmts`) and `error[E0433]: failed to resolve: use of undeclared type SqlParam` (the tests use `SqlParam`, which p1's stub file does not import; the production block in section 5 imports it). The third FAILS to compile with `error[E0432]: unresolved import backend_admin::adapters::d1_master_data::categories::create_category_stmts` (and the same for `update_category_stmts`); the lib builds, only the test file fails. The second builds (the test files only use HTTP), so its red is a run, not a build: `cargo test -p backend-admin --test spec_002b taxonomy::categories` reports 6 failed and 1 passed. The six fail on `left: 404` against the expected 201, 409, 400 or 200 because the routes are still the empty p1 router; `scenario_18_put_to_an_unknown_category_is_404_and_writes_nothing` passes by accident because the fallback also answers 404 `NOT_FOUND`.
 
 ## 5. Implementation
 
-### File: `admin/src/adapters/d1_master_data/categories.rs` (step 2 of 2: insert this block ABOVE the `#[cfg(test)] mod tests` block)
+### File: `admin/src/adapters/d1_master_data/categories.rs` (step 2 of 2: replace EVERYTHING above the `#[cfg(test)] mod tests` block (p1's header comment, imports and the three stubs) with this block; the block ends with p1's `delete_category` stub, unchanged, which task 06 replaces)
 ```rust
 //! D1 statements and store functions for categories (SPEC-002b p2).
 //!
@@ -515,6 +515,7 @@ use super::stmt::{SqlParam, SqlStmt};
 use super::D1MasterData;
 use crate::error::AppError;
 use crate::master_data::model::CategoryWrite;
+use crate::master_data::store::not_implemented;
 use crate::master_data::write::{
     all_fields, audit_stmt, changed_fields, new_audit_id, Action, AuditSpec, Entity, WriteCtx,
 };
@@ -602,6 +603,16 @@ pub async fn update_category(
         Err(AppError::not_found("Category not found."))
     }
 }
+
+/// p1's stub, unchanged: `mod.rs` still delegates here. Task 06 replaces it (and then removes the
+/// `not_implemented` import).
+pub async fn delete_category(
+    _db: &D1MasterData,
+    _ctx: &WriteCtx,
+    _key: &str,
+) -> Result<(), AppError> {
+    Err(not_implemented("delete_category"))
+}
 ```
 
 ### File: `admin/src/adapters/memory_master_data/categories.rs` (replace the whole file)
@@ -612,6 +623,7 @@ pub async fn update_category(
 use super::{MasterState, MemoryMasterData};
 use crate::error::AppError;
 use crate::master_data::model::CategoryWrite;
+use crate::master_data::store::not_implemented;
 use crate::master_data::write::{all_fields, changed_fields, Action, AuditSpec, Entity, WriteCtx};
 use backend_master_data::rows::CategoryRow;
 
@@ -682,19 +694,14 @@ pub fn update_category(
     })
 }
 
-pub fn delete_category(store: &MemoryMasterData, ctx: &WriteCtx, key: &str) -> Result<(), AppError> {
-    store.apply_write(ctx, |state| {
-        if state.categories.remove(key).is_none() {
-            return Err(AppError::not_found("Category not found."));
-        }
-        let spec = AuditSpec {
-            entity: Entity::Category,
-            action: Action::Delete,
-            key: key.to_string(),
-            changed_fields: Vec::new(),
-        };
-        Ok(((), vec![spec]))
-    })
+/// p1's stub, unchanged: `mod.rs` still delegates here. Task 06 replaces it (and then removes the
+/// `not_implemented` import).
+pub fn delete_category(
+    _store: &MemoryMasterData,
+    _ctx: &WriteCtx,
+    _key: &str,
+) -> Result<(), AppError> {
+    Err(not_implemented("delete_category"))
 }
 ```
 

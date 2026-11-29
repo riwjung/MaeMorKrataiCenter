@@ -453,7 +453,8 @@ fn a_failing_audit_insert_rolls_back_the_delete() {
 }
 ```
 
-### File: `admin/src/adapters/d1_master_data/situations.rs` (step 1 of 2: replace the whole file with only this test module)
+### File: `admin/src/adapters/d1_master_data/situations.rs` (step 1 of 2: KEEP p1's file as it is (header, imports and its three stubs) and APPEND this test module at the very end)
+Do not delete anything: `adapters/d1_master_data/mod.rs` and the memory `mod.rs` call the p1 free functions of these files, and the lib must keep compiling at red so the HTTP scenario tests can run. Append the module after p1's last item.
 ```rust
 #[cfg(test)]
 mod tests {
@@ -514,11 +515,11 @@ cargo test -p backend-admin --lib situations
 cargo test -p backend-admin --test d1_write taxonomy::situations --no-run
 cargo test -p backend-admin --test spec_002b taxonomy::situations
 ```
-Expected: the first FAILS to compile with `error[E0425]: cannot find function create_situation_stmts in this scope` (and `update_situation_stmts`, `delete_situation_stmts`). The second FAILS to compile with `error[E0432]: unresolved import backend_admin::adapters::d1_master_data::situations::create_situation_stmts`. The third runs and reports **11 failed, 2 passed**: `put_to_an_unknown_key_is_404` and `delete_of_an_unknown_key_is_404_and_writes_nothing` pass by accident because the unrouted paths answer 404 `NOT_FOUND`.
+Expected: the first FAILS to compile with `error[E0425]: cannot find function create_situation_stmts in this scope` (and `update_situation_stmts`, `delete_situation_stmts`) and `error[E0433]: failed to resolve: use of undeclared type SqlParam` (the tests use it, the production block imports it). The lib itself compiles (p1's stubs stay), so the third command can run. The second FAILS to compile with `error[E0432]: unresolved import backend_admin::adapters::d1_master_data::situations::create_situation_stmts`. The third runs and reports **11 failed, 2 passed**: `put_to_an_unknown_key_is_404` and `delete_of_an_unknown_key_is_404_and_writes_nothing` pass by accident because the unrouted paths answer 404 `NOT_FOUND`.
 
 ## 5. Implementation
 
-### File: `admin/src/adapters/d1_master_data/situations.rs` (step 2 of 2: insert ABOVE the test module)
+### File: `admin/src/adapters/d1_master_data/situations.rs` (step 2 of 2: REPLACE EVERYTHING above the `#[cfg(test)] mod tests` block (p1's header comment, imports and the three stubs) with this block)
 ```rust
 //! D1 statements and store functions for situations. Love situations are derived from love statuses and never stored; the validator rejects `category: love` (SPEC-002b p2).
 //!

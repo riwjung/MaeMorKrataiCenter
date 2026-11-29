@@ -36,7 +36,8 @@ None.
 
 ## 3. Tests
 
-### File: `admin/src/adapters/d1_master_data/card_art.rs` (step 1 of 2: write only this test module)
+### File: `admin/src/adapters/d1_master_data/card_art.rs` (step 1 of 2: KEEP p1's file as it is (header, imports and its three stubs) and APPEND this test module at the very end)
+Do not delete anything: `adapters/d1_master_data/mod.rs` and the memory `mod.rs` call the p1 free functions of these files, and the lib must keep compiling at red so the HTTP scenario tests can run. Append the module after p1's last item.
 ```rust
 #[cfg(test)]
 mod tests {
@@ -132,11 +133,11 @@ mod tests {
 ```bash
 cargo test -p backend-admin --lib -- adapters::d1_master_data::card_art::
 ```
-Expected: FAIL to compile with `error[E0425]: cannot find function card_art_create_stmts` (and the other builders and constants) and `error[E0412]: cannot find type CardArtWrite`. No test runs.
+Expected: FAIL to compile with `error[E0425]: cannot find function card_art_create_stmts` (and the other builders and constants) and `error[E0433]: failed to resolve: use of undeclared type SqlParam`. `CardArtWrite` and `WriteCtx` resolve through `use super::*` because p1's stubs and imports stay in the file, so the lib itself compiles. No test runs.
 
 ## 5. Implementation
 
-### File: `admin/src/adapters/d1_master_data/card_art.rs` (step 2 of 2: insert this block ABOVE the test module)
+### File: `admin/src/adapters/d1_master_data/card_art.rs` (step 2 of 2: REPLACE EVERYTHING above the `#[cfg(test)] mod tests` block (p1's header comment, imports and the three stubs) with this block)
 ```rust
 //! Art entry writes on D1 (plan SPEC-002b-p3), as anchored batches. The main statement only
 //! writes when the entry's `art` equals its card's `art`, so a concurrent card update cannot
