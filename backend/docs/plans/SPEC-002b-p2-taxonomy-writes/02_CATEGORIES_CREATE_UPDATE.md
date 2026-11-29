@@ -620,7 +620,7 @@ pub async fn delete_category(
 //! Memory-adapter category writes (SPEC-002b p2). Same rules and audit rows as the D1 adapter; rows live in
 //! p1's `MasterState`.
 
-use super::{MasterState, MemoryMasterData};
+use super::MemoryMasterData;
 use crate::error::AppError;
 use crate::master_data::model::CategoryWrite;
 use crate::master_data::store::not_implemented;

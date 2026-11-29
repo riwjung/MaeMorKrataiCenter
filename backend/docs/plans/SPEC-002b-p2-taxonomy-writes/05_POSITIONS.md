@@ -558,7 +558,7 @@ pub async fn delete_position(db: &D1MasterData, ctx: &WriteCtx, key: &str) -> Re
 //! Memory-adapter position writes (SPEC-002b p2). Same rules and audit rows as the D1 adapter; rows live in
 //! p1's `MasterState`.
 
-use super::{MasterState, MemoryMasterData};
+use super::MemoryMasterData;
 use crate::error::AppError;
 use crate::master_data::model::PositionWrite;
 use crate::master_data::write::{all_fields, changed_fields, Action, AuditSpec, Entity, WriteCtx};
