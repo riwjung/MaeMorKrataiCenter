@@ -129,19 +129,16 @@ fn scenario_10_reads_with_an_inactive_admin_are_403() {
 }
 
 #[test]
-#[ignore = "enabled by SPEC-002b-p5 once every write route exists"]
 fn scenario_8_writes_without_a_token_are_401() {
     writes_reject_bad_caller(0);
 }
 
 #[test]
-#[ignore = "enabled by SPEC-002b-p5 once every write route exists"]
 fn scenario_9_writes_with_a_user_token_are_403() {
     writes_reject_bad_caller(1);
 }
 
 #[test]
-#[ignore = "enabled by SPEC-002b-p5 once every write route exists"]
 fn scenario_10_writes_with_an_inactive_admin_are_403() {
     writes_reject_bad_caller(2);
 }

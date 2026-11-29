@@ -123,9 +123,3 @@ pub trait MasterDataStore: Send + Sync {
     ) -> Result<LoveStatusWrite, AppError>;
     async fn delete_love_status(&self, ctx: &WriteCtx, key: &str) -> Result<(), AppError>;
 }
-
-/// Body of an entity stub until its owner plan implements it. SPEC-002b-p5 checks with
-/// `grep -rn "not_implemented(" admin/src/adapters` that no stub remains.
-pub fn not_implemented(op: &str) -> AppError {
-    AppError::internal(format!("{op} not implemented"))
-}

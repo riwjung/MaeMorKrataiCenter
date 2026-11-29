@@ -64,7 +64,7 @@ Names come from the Shared Contract. Each line says what p5 relies on and where 
 ## 4. Task Manifest
 > **Execution Policy**: Each task below MUST be executed by a dedicated, fresh **Executor / Coder** agent. Before execution, each agent must read this `00_OVERVIEW.md` file first. Strictly 1 agent per 1 task. A compile, clippy or rustfmt error, or a failing assertion that names another plan's route or entity, is a plan defect: stop and report it, never fix it with `#[allow]` or by editing the expectation.
 > Each line ends with the executor tier: `[model/effort]`. Tasks run in order; each is read together with this file.
-- [ ] `01_TRAIT_DEFAULTS_REMOVAL.md` — Delete `store::not_implemented`, enable the three write auth scenarios of p1; source-scan tests for the 29 method names, no default bodies and no leftover stubs `[sonnet/medium]`
+- [x] `01_TRAIT_DEFAULTS_REMOVAL.md` — Delete `store::not_implemented`, enable the three write auth scenarios of p1; source-scan tests for the 29 method names, no default bodies and no leftover stubs `[sonnet/medium]`
 - [ ] `02_FULL_SURFACE_TEST.md` — `surface.rs`: contract route table, 405/401/404 for every path, 29 operations wired, 25 writes succeed once with 25 audit rows `[sonnet/medium]`
 - [ ] `03_SCENARIO_TRACEABILITY_TEST.md` — `traceability.rs`: every scenario 7 to 26, 29, B1 has a `scenario_<id>_<slug>` test `[haiku/low]`
 - [ ] `04_ADMIN_SMOKE_SCRIPT.md` — `scripts/smoke-admin-master-data.sh`, Makefile check, green run and red by mutation `[sonnet/medium]`
