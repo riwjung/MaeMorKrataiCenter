@@ -84,7 +84,7 @@ Deviations from or additions to the Shared Contract: `changed_fields: Vec<String
 > **Execution Policy**: Each task below MUST be executed by a dedicated, fresh **Executor / Coder** agent. Before execution, each agent must read this `00_OVERVIEW.md` file first and run the preflight of its task. Strictly 1 agent per 1 task. Global order (Plan Audit): p1, p2, p3, then p4, then p5; sequential, because p3 and p4 both edit the `pub mod` list of `master_data/mod.rs`. Each task tells the executor that a compile, clippy or rustfmt error is a plan defect to report, never fixed with `#[allow]`.
 > Lean env for all cargo commands: `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4 PATH="$HOME/.cargo/bin:$PATH"`.
 - [x] `01_DAILY_RULES.md`: daily validation and pure rules (changed fields, response record, storage form), 17 unit tests `[sonnet/medium]`
-- [ ] `02_D1_DAILY_STATEMENTS.md`: static SQL, read and write plans, parsers, `D1MasterData` daily methods, 13 unit tests `[sonnet/medium]`
+- [x] `02_D1_DAILY_STATEMENTS.md`: static SQL, read and write plans, parsers, `D1MasterData` daily methods, 13 unit tests `[sonnet/medium]`
 - [ ] `03_MEMORY_DAILY_ADAPTER.md`: memory adapter on the same pure rules, 10 unit tests `[sonnet/medium]`
 - [ ] `04_DAILY_ROUTES_AND_SCENARIOS.md`: handlers, route wiring, 23 host scenario tests (20 red, 3 already pass) `[sonnet/medium]`
 - [ ] `05_D1_DAILY_SQL_TESTS.md`: 13 real-D1 tests, red by mutation `[sonnet/medium]`
