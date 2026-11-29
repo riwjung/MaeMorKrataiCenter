@@ -2,6 +2,7 @@
 //! builders on a seeded local D1 through `support::run_stmts`.
 
 mod categories;
+mod situations;
 
 use backend_admin::master_data::write::WriteCtx;
 

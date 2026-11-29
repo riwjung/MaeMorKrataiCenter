@@ -83,7 +83,7 @@ Each pattern must match at least once (tasks 02 to 07; task 01 needs only the `t
 > Each line ends with the executor tier: `[model/effort]`. Tasks run in order (each builds on the previous ones). Global order (Plan Audit): p1, then p2, then p3, then p4, then p5; p2 runs before p3 because both append to `validate/taxonomy.rs`.
 - [x] `01_SHARED_VALIDATION_AND_DIFF.md`: Validation for the five taxonomy write types (file name kept; the diff helpers were dropped, p1's `changed_fields` is used) `[sonnet/medium]`
 - [x] `02_CATEGORIES_CREATE_UPDATE.md`: Categories POST and PUT: D1 SQL, memory adapter, routes, shared write helpers, three test files `[sonnet/medium]`
-- [ ] `03_SITUATIONS.md`: Situations POST, PUT, DELETE (nullable category reference, `love` rejected) `[sonnet/medium]`
+- [x] `03_SITUATIONS.md`: Situations POST, PUT, DELETE (nullable category reference, `love` rejected) `[sonnet/medium]`
 - [ ] `04_SUGGESTIONS.md`: Suggestions POST (server UUIDv4), PUT, DELETE `[sonnet/medium]`
 - [ ] `05_POSITIONS.md`: Positions POST, PUT, DELETE `[sonnet/medium]`
 - [ ] `06_CATEGORY_DELETE_D10.md`: Category DELETE with the set-based D10 batch and one audit row per moved item (scenarios 18, 21, 22) `[sonnet/medium]`

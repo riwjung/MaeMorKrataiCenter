@@ -3,6 +3,7 @@
 //! (`common::app()`) to the async style of the tests, so a p1 signature change is fixed here only.
 
 mod categories;
+mod situations;
 
 use crate::common::{self, TestApp};
 use axum::http::{HeaderMap, Method, StatusCode};
