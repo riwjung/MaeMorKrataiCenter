@@ -46,6 +46,10 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 - 2026-11-27 SPEC-002b-p1-foundation-read: A trait implemented by entity files across plans has one `impl` per adapter that delegates to free functions in the entity files. Entity plans replace function bodies, never the trait impl (enforced by: review only).
 - 2026-11-27 SPEC-002b-p1-foundation-read: Admin write batches follow the anchored-batch rule. D1 tests prove "nothing changed" with `support::snapshot`, which includes `audit_events` (enforced by: review only).
 - 2026-11-27 SPEC-002b-p1-foundation-read: Format D1 errors through `D1Error::cause()` or the `Display` of `worker::Error`, never a bare `D1Error` with `{}`, which throws in wasm (enforced by: review only).
+- 2026-11-27 SPEC-002b-p2-taxonomy-writes: A missing key changes no row, so p1's anchored audit insert (`WHERE changes() = 1`) writes no audit row; 404 comes from the applied probe (enforced by: `admin/tests/d1_write/taxonomy/`).
+- 2026-11-27 SPEC-002b-p2-taxonomy-writes: Audit metadata built in SQL (`json_object`) must stay byte-identical to `AuditSpec::metadata_json()`; a D1 test compares both for every SQL-built row (enforced by: `scenario_21_deleting_work_writes_seven_audit_rows_and_uncategorizes_its_items`).
+- 2026-11-27 SPEC-002b-p2-taxonomy-writes: Entity plans reuse p1's `all_fields` and `changed_fields` for audit field lists and add no private diff module (enforced by: review only).
+- 2026-11-27 SPEC-002b-p2-taxonomy-writes: Per-topic test modules live in `tests/<binary>/<topic>/<entity>.rs` under the topic file, so plans that run in parallel never edit the same test file (enforced by: review only).
 
 ## Patterns from SPEC-002a (client read path)
 
