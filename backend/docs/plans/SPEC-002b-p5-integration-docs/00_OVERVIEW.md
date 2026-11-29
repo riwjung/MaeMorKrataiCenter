@@ -67,6 +67,6 @@ Names come from the Shared Contract. Each line says what p5 relies on and where 
 - [x] `01_TRAIT_DEFAULTS_REMOVAL.md` — Delete `store::not_implemented`, enable the three write auth scenarios of p1; source-scan tests for the 29 method names, no default bodies and no leftover stubs `[sonnet/medium]`
 - [x] `02_FULL_SURFACE_TEST.md` — `surface.rs`: contract route table, 405/401/404 for every path, 29 operations wired, 25 writes succeed once with 25 audit rows `[sonnet/medium]`
 - [x] `03_SCENARIO_TRACEABILITY_TEST.md` — `traceability.rs`: every scenario 7 to 26, 29, B1 has a `scenario_<id>_<slug>` test `[haiku/low]`
-- [ ] `04_ADMIN_SMOKE_SCRIPT.md` — `scripts/smoke-admin-master-data.sh`, Makefile check, green run and red by mutation `[sonnet/medium]`
+- [x] `04_ADMIN_SMOKE_SCRIPT.md` — `scripts/smoke-admin-master-data.sh`, Makefile check, green run and red by mutation `[sonnet/medium]`
 - [ ] `05_VERIFICATION_RUN.md` — Run the full gate in order and write `verification-evidence.md` `[haiku/low]`
 - [ ] `06_DOCUMENTATION.md` — Feature doc, architecture doc, code standards, deployment runbook, `HANDOFF.md` closing notes, doc guard test `[sonnet/medium]`

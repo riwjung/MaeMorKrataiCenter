@@ -14,7 +14,7 @@ SHELL := /bin/bash
 	test-d1 migrate-local migrate-staging migrate-prod create-user \
 	seed-build seed-local seed-staging seed-prod \
 	cf-whoami cf-bootstrap cf-secret cf-dry-run deploy-staging deploy-prod
-.PHONY: test-d1-read smoke-local test-d1-write
+.PHONY: test-d1-read smoke-local test-d1-write smoke-admin-local
 
 help: ## List all targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -66,6 +66,9 @@ dev-client: ## Run client Worker locally (wrangler dev)
 
 smoke-local: ## Local smoke test: migrate + seed local D1, run client, curl the master-data GETs
 	bash scripts/smoke-master-data.sh
+
+smoke-admin-local: ## Local smoke test: seed local D1, run admin and client, curl every admin master-data write, restore the seed
+	bash scripts/smoke-admin-master-data.sh
 
 # Migrations are shared (../migrations) and applied through the admin worker's D1 binding.
 migrate-local: ## Apply D1 migrations to local state
