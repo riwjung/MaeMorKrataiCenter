@@ -2,6 +2,7 @@
 //! the store port and the routes.
 
 pub mod card_rules;
+pub mod daily_diff;
 pub mod daily_version;
 pub mod extract;
 pub mod model;
