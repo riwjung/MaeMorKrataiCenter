@@ -88,4 +88,4 @@ Deviations from or additions to the Shared Contract: `changed_fields: Vec<String
 - [x] `03_MEMORY_DAILY_ADAPTER.md`: memory adapter on the same pure rules, 10 unit tests `[sonnet/medium]`
 - [x] `04_DAILY_ROUTES_AND_SCENARIOS.md`: handlers, route wiring, 23 host scenario tests (20 red, 3 already pass) `[sonnet/medium]`
 - [x] `05_D1_DAILY_SQL_TESTS.md`: 13 real-D1 tests, red by mutation `[sonnet/medium]`
-- [ ] `06_DOCUMENTATION.md`: feature doc and code-standards rules `[haiku/low]`
+- [x] `06_DOCUMENTATION.md`: feature doc and code-standards rules `[haiku/low]`

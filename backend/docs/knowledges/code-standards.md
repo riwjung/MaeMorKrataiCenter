@@ -64,3 +64,13 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 - Test helpers shared by several files under `client/tests/` live in a `support`-style module with a module-level `#![allow(dead_code)]` and a comment giving the reason (each test file is its own crate). This is the documented exception to the no-`#[allow]` rule in the Conventions section above.
 
 No new lint rule: clippy has no rule for these patterns.
+
+## Patterns from SPEC-002b p4 (daily writes)
+
+- A write is read batch, pure plan, one anchored write batch. The plan functions return static SQL statements and the response record and do no I/O, so host tests and the real-D1 tests (`admin/tests/d1_write/`) run the production code (enforced by: review only).
+- Integer and boolean parameters of a write statement go through `CAST(?N AS INTEGER)` (enforced by: `admin/tests/d1_write/daily.rs`, `typeof` checks).
+- Child text rows are written with `DELETE` plus `INSERT ... SELECT ... FROM json_each(?N) WHERE value IS NOT NULL`, never one statement per key (enforced by: `admin/tests/d1_write/daily.rs`).
+- Audit `changed_fields` hold field names only, produced by the pure functions in `admin/src/master_data/daily_diff.rs` for both adapters (enforced by: unit and scenario tests).
+- A real-D1 test renders `?N` parameters with a token scan, not string replace (enforced by: review only).
+
+No new lint rule: clippy has no rule for these patterns.
