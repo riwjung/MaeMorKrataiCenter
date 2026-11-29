@@ -69,4 +69,4 @@ Names come from the Shared Contract. Each line says what p5 relies on and where 
 - [x] `03_SCENARIO_TRACEABILITY_TEST.md` — `traceability.rs`: every scenario 7 to 26, 29, B1 has a `scenario_<id>_<slug>` test `[haiku/low]`
 - [x] `04_ADMIN_SMOKE_SCRIPT.md` — `scripts/smoke-admin-master-data.sh`, Makefile check, green run and red by mutation `[sonnet/medium]`
 - [x] `05_VERIFICATION_RUN.md` — Run the full gate in order and write `verification-evidence.md` `[haiku/low]`
-- [ ] `06_DOCUMENTATION.md` — Feature doc, architecture doc, code standards, deployment runbook, `HANDOFF.md` closing notes, doc guard test `[sonnet/medium]`
+- [x] `06_DOCUMENTATION.md` — Feature doc, architecture doc, code standards, deployment runbook, `HANDOFF.md` closing notes, doc guard test `[sonnet/medium]`

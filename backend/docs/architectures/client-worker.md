@@ -37,3 +37,5 @@
 | any method on an unknown path | `fallback_not_found` | `404`, `no-store` |
 
 Details of the master-data path are in [master-data-public-read.md](../knowledges/features/master-data-public-read.md).
+
+The admin counterpart (the write path and the uncached admin reads) is described in [admin-master-data.md](admin-master-data.md).

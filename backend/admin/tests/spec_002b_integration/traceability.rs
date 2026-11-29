@@ -44,3 +44,33 @@ fn scenario_list_has_22_unique_ids() {
     ids.dedup();
     assert_eq!(ids.len(), 22);
 }
+
+const FEATURE_DOC: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../docs/knowledges/features/master-data-admin-write.md"
+);
+
+#[test]
+fn feature_doc_traceability_lists_every_requirement_and_scenario() {
+    let text =
+        fs::read_to_string(FEATURE_DOC).unwrap_or_else(|e| panic!("read {FEATURE_DOC}: {e}"));
+    let rows: Vec<String> = text.lines().map(str::to_ascii_lowercase).collect();
+    let mut missing = Vec::new();
+    for id in SCENARIOS {
+        let prefix = format!("| {id} |");
+        if !rows.iter().any(|row| row.starts_with(&prefix)) {
+            missing.push(format!("scenario {id}"));
+        }
+    }
+    for number in 1..=24 {
+        let prefix = format!("| r{number} |");
+        if !rows.iter().any(|row| row.starts_with(&prefix)) {
+            missing.push(format!("requirement R{number}"));
+        }
+    }
+    assert!(missing.is_empty(), "traceability rows missing: {missing:?}");
+    assert!(
+        !text.contains("FILL:"),
+        "a traceability cell still contains FILL: replace it with a test name"
+    );
+}

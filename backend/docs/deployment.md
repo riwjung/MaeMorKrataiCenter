@@ -29,13 +29,15 @@ Run every backend command through `make` from `backend/`. There are no standalon
 | D1-level SQL tests | `make test-d1` (needs Node.js and `npx wrangler`) |
 | Client SQL on real local D1 | make test-d1-read (also run by make test-d1) |
 | Local Worker smoke test | make smoke-local (migrates and seeds admin/.wrangler/state, runs client with wrangler dev, curls the GETs) |
+| Admin SQL on real local D1 | `make test-d1-write` (also run by `make test-d1`) |
+| Admin Worker smoke test | `make smoke-admin-local` (seeds admin/.wrangler/state, snapshots it, runs admin and client with wrangler dev, curls every admin master-data write, restores the snapshot) |
 | Local dev | `make dev-admin`, `make dev-client` |
 
 `seed/build/` holds the generated `seed.sql` and is ignored by git.
 
 ### Local D1 state
 
-`make migrate-local`, `make seed-local` and (plan p2) `make smoke-local` use wrangler's default state `admin/.wrangler/state`. The client Worker reads that state only when it is started with `--persist-to ../admin/.wrangler/state`. `make test-d1` never touches it. It uses `target/tmp/d1/<name>`.
+`make migrate-local`, `make seed-local`, `make smoke-local` and `make smoke-admin-local` use wrangler's default state `admin/.wrangler/state`. The client Worker reads that state only when it is started with `--persist-to ../admin/.wrangler/state`. `make test-d1` never touches it. It uses `target/tmp/d1/<name>`.
 
 Prerequisite for `build-*`, `dev-*` and `deploy-*`: `cargo install worker-build@^0.8 --locked`. worker-build 0.9 requires the `worker` 0.9 crate and fails on this workspace (`worker` 0.8).
 
@@ -98,3 +100,39 @@ The checks below are read-only. Set `S=https://maemorkratai-backend-client-stagi
    No response shows `cf-cache-status: HIT`.
 5. CPU on a miss. In one terminal run `cd client && npx wrangler tail --env staging --format json`. In another run `for i in $(seq 1 50); do curl -s -o /dev/null "$S/v1/daily-cards?cb=$(date +%s)$i"; done`, wait 60 s, then do the same for `/v1/cards`. A unique query string changes the cache key, so every request is a miss. Read `cpuTime` from the tail events, or use the CPU time percentiles in the dashboard. Pass: p99 under 10 ms and no request failed with error 1102. If p99 is above about 8 ms, the owner decides between P2-PS1 and the Paid plan.
 6. Optional: D1 dashboard rows read for the period match about 1,014 per `/v1/cards` miss and about 546 per `/v1/daily-cards` miss, and are near zero for hits.
+
+## Admin master-data write: local checks and staging verification
+
+### Local checks
+
+- `make test-d1-write` runs `admin/tests/d1_write/`: every admin write statement on a real local D1 in an isolated state under `target/tmp/d1/`. `make test-d1` runs it as a prerequisite.
+- `make smoke-admin-local` runs `scripts/smoke-admin-master-data.sh`. It runs `make migrate-local` and `make seed-local`, snapshots `admin/.wrangler/state`, creates a throwaway admin user (random password, piped on stdin, never printed), starts the admin Worker on port 8789 and the client Worker on port 8788 with `wrangler dev`, runs the checks, and restores the snapshot on every exit. Stop `make dev-admin` first, because it uses the same state. It needs `admin/.dev.vars` with `PASSWORD_PEPPER`, Node.js, `lsof` and `worker-build`. It never touches staging or prod.
+- If a run is killed with `kill -9`, the dev database keeps the smoke changes. The next run refuses to start and prints the restore command: `rm -rf admin/.wrangler/state && cp -R target/tmp/smoke-admin/state-snapshot admin/.wrangler/state && rm -rf target/tmp/smoke-admin`.
+
+### Staging verification (owner)
+
+These steps change cloud state and have not been run. Do not run them without the owner's approval. Audit rows written to staging D1 stay there, because `audit_events` is append-only.
+
+1. `[CLOUD]` `make deploy-staging` (admin first, then client), after `make migrate-staging` and `make seed-staging` if staging does not have the SPEC-002a schema and seed.
+2. Log in with the owner account. Never put the password in an argument:
+   ```bash
+   S=https://maemorkratai-backend-admin-staging.maemorkratai.workers.dev
+   C=https://maemorkratai-backend-client-staging.maemorkratai.workers.dev
+   read -r -s -p "Owner email: " E; echo
+   read -r -s -p "Owner password: " P; echo
+   E="$E" P="$P" node -e 'process.stdout.write(JSON.stringify({ email: process.env.E, password: process.env.P }))' >/tmp/login.json
+   TOKEN="$(curl -s -X POST -H 'Content-Type: application/json' --data-binary @/tmp/login.json "$S/v1/auth/login" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).access_token)')"
+   rm -f /tmp/login.json; unset E P
+   ```
+3. Read-only: `curl -s -D - -o /dev/null -H "Authorization: Bearer $TOKEN" $S/v1/admin/cards` returns `200` and `cache-control: no-store`. Repeat for `/v1/admin/daily-cards`, `/v1/admin/card-art` and `/v1/admin/reading-config`.
+4. One reversible write and the public lag (D05). Create a position, then poll the public API until it shows, then delete it and poll until it is gone:
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"key":"smoke_pos","label":"Smoke position","sort_order":900}' $S/v1/admin/positions
+   date +%T; until curl -s $C/v1/reading-config | grep -q smoke_pos; do sleep 20; done; date +%T
+   curl -s -o /dev/null -w '%{http_code}\n' -X DELETE -H "Authorization: Bearer $TOKEN" $S/v1/admin/positions/smoke_pos
+   date +%T; while curl -s $C/v1/reading-config | grep -q smoke_pos; do sleep 20; done; date +%T
+   ```
+   Expected: `201`, then the position shows within about 10 minutes, then `204`, then it is gone within about 10 minutes. Record the two measured delays in `HANDOFF.md`. If a delay is clearly longer than 10 minutes, report it as a D05 finding.
+5. `curl -s -D - -o /dev/null -X DELETE -H "Authorization: Bearer $TOKEN" $S/v1/admin/reading-config` returns `405` with an `allow` header. `curl -s -D - -o /dev/null -X POST $S/v1/admin/nope` returns `404`.
+6. `unset TOKEN`.

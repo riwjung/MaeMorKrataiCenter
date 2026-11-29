@@ -1,6 +1,6 @@
 # Master data
 
-Master data is the content the tarot app reads but visitors never change: the 78 cards, the daily card content, the card art sizes, and the reading taxonomy (categories, situations, suggestions, positions and love statuses). It lives in the shared D1 database. The `client` Worker serves it read-only (SPEC-002a). The `admin` Worker will edit it (SPEC-002b).
+Master data is the content the tarot app reads but visitors never change: the 78 cards, the daily card content, the card art sizes, and the reading taxonomy (categories, situations, suggestions, positions and love statuses). It lives in the shared D1 database. The `client` Worker serves it read-only (SPEC-002a). The `admin` Worker edits it (SPEC-002b, see [master-data-admin-write.md](master-data-admin-write.md)).
 
 ## Schema
 
@@ -118,11 +118,17 @@ To add a test to `seed-build`, add a file in `tools/seed-build/tests/d1/` and on
 
 CI runs `make test-d1` in the job `d1-tests` (Node 22, `wrangler@4.168.0`).
 
+`make test-d1` also runs `make test-d1-write` (SPEC-002b): every admin write statement on a real local D1 through `admin/tests/d1_write/`, with the same `tools/d1-local` harness. The CI job `d1-tests` therefore covers it with no workflow change. `make smoke-admin-local` uses the developer state `admin/.wrangler/state`, like `make smoke-local`; it snapshots and restores that state.
+
 The choice of wrangler `--local` over `rusqlite` and the system `sqlite3` CLI is recorded in the [B3 debate](../../battlegrounds/SPEC-002a-p1-schema-seed/02_D1_TEST_HARNESS/debate.md).
 
 ## Public read API
 
 See [master-data-public-read.md](master-data-public-read.md) (written by plan SPEC-002a-p2-public-read).
+
+## Admin write API
+
+See [master-data-admin-write.md](master-data-admin-write.md) (SPEC-002b). Module map: [admin-master-data.md](../../architectures/admin-master-data.md).
 
 ## Linked decisions
 

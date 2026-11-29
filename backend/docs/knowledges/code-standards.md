@@ -74,3 +74,19 @@ No new lint rule: clippy has no rule for these patterns.
 - A real-D1 test renders `?N` parameters with a token scan, not string replace (enforced by: review only).
 
 No new lint rule: clippy has no rule for these patterns.
+
+## Patterns from SPEC-002b (admin write path)
+
+- A write is one `MasterDataStore` method. The handler parses with `MasterJson`, checks that the path key equals the body key, and builds a `WriteCtx`. The store decides `INVALID_REFERENCE`, `CONFLICT` and `NOT_FOUND` (enforced by: `admin/tests/spec_002b_integration/surface.rs`).
+- The trait has no default method bodies, and no `not implemented` text stays in `admin/src` (enforced by: `admin/tests/spec_002b_integration/store_contract.rs`).
+- One anchored D1 batch per write: the main statement first (preconditions in its `WHERE`), then the audit row (`WHERE changes() = 1`), then every other statement anchored on the audit row, so a rejected write leaves no audit row and no daily bump. All SQL is a static `&'static str` with numbered parameters; values are never concatenated (enforced by: `make test-d1-write`, review).
+- Bound integers are `D1Type::Real`, so SQL must not depend on a bound parameter being an integer. Compare columns with columns and never emit a bound integer through `json_object` or `typeof` (enforced by: `make test-d1-write`).
+- Child text rows are replaced with a delete plus `INSERT ... SELECT ... FROM json_each(?N) WHERE value IS NOT NULL`, so the statement count does not depend on the number of love statuses (enforced by: review).
+- Audit `metadata_json` holds names, never text values (enforced by: the audit comparison in `scripts/smoke-admin-master-data.sh`).
+- The memory adapter applies a write to a cloned state and swaps it in on success, to mimic batch atomicity (enforced by: review).
+- A test that proves acceptance scenario N is named `scenario_<N>_<slug>` (`scenario_b1_<slug>` for B1) (enforced by: `admin/tests/spec_002b_integration/traceability.rs`).
+- Smoke scripts run against local state only, never contain the remote flag of wrangler, snapshot and restore the state they change, stop every Worker they start in an `EXIT` trap, and never print a secret. A throwaway user gets a random password piped on stdin (enforced by: `bash -n`, review).
+- A comment or message must not contain a token that a test forbids, such as `not implemented` in `admin/src` (enforced by: `store_contract.rs`).
+- `cargo fmt` can need two passes before `cargo fmt --all --check` is clean (enforced by: CI).
+
+No new lint rule: clippy has no rule for these patterns.
