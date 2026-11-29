@@ -1,32 +1,254 @@
-//! Card art entries (SPEC-002b-p3 fills the stubs).
+//! Art entry writes on D1 (plan SPEC-002b-p3), as anchored batches. The main statement only
+//! writes when the entry's `art` equals its card's `art`, so a concurrent card update cannot
+//! leave them different.
 
-use crate::adapters::d1_master_data::D1MasterData;
+use super::cards::{not_applied, parse_row, text_param};
+use super::error_map::WriteKind;
+use super::stmt::{SqlParam, SqlStmt};
+use super::D1MasterData;
 use crate::error::AppError;
+use crate::master_data::card_rules::CardArtFacts;
 use crate::master_data::model::CardArtWrite;
-use crate::master_data::store::not_implemented;
-use crate::master_data::write::WriteCtx;
+use crate::master_data::write::{
+    all_fields, audit_stmt, changed_fields, new_audit_id, Action, AuditSpec, Entity, WriteCtx,
+};
+use serde::Deserialize;
+
+/// The stored entry in `CardArtWrite` shape (JSON names `renderedWidth`, `renderedHeight`).
+pub const CARD_ART_STORED_SQL: &str = r#"SELECT json_object('id', a.card_id, 'art', a.art, 'width', a.width, 'height', a.height, 'renderedWidth', a.rendered_width, 'renderedHeight', a.rendered_height, 'sha256', a.sha256, 'bytes', a.bytes) AS row_json FROM card_art a WHERE a.card_id = ?1"#;
+/// No row when the card does not exist; `{"art":null}` when the card has no art.
+pub const CARD_ART_CARD_SQL: &str =
+    r#"SELECT json_object('art', c.art) AS row_json FROM cards c WHERE c.id = ?1"#;
+
+/// Main statement of a create: inserts nothing unless card `?1` exists with art `?2`.
+pub const CARD_ART_INSERT_SQL: &str = "INSERT INTO card_art (card_id, art, width, height, rendered_width, rendered_height, bytes, sha256) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM cards c WHERE c.id = ?1 AND c.art = ?2)";
+/// Main statement of an update: matches no row when the entry is missing or the art differs.
+pub const CARD_ART_UPDATE_SQL: &str = "UPDATE card_art SET art = ?2, width = ?3, height = ?4, rendered_width = ?5, rendered_height = ?6, bytes = ?7, sha256 = ?8 WHERE card_id = ?1 AND EXISTS (SELECT 1 FROM cards c WHERE c.id = ?1 AND c.art = ?2)";
+pub const CARD_ART_DELETE_SQL: &str = "DELETE FROM card_art WHERE card_id = ?1";
+
+fn entry_params(entry: &CardArtWrite) -> Vec<SqlParam> {
+    vec![
+        text_param(&entry.id),
+        text_param(&entry.art),
+        SqlParam::Int(entry.width),
+        SqlParam::Int(entry.height),
+        SqlParam::Int(entry.rendered_width),
+        SqlParam::Int(entry.rendered_height),
+        SqlParam::Int(entry.bytes),
+        text_param(&entry.sha256),
+    ]
+}
+
+fn audit(
+    ctx: &WriteCtx,
+    action: Action,
+    key: &str,
+    changed_fields: Vec<String>,
+    audit_id: &str,
+) -> SqlStmt {
+    let spec = AuditSpec {
+        entity: Entity::CardArt,
+        action,
+        key: key.to_string(),
+        changed_fields,
+    };
+    audit_stmt(ctx, &spec, audit_id)
+}
+
+pub fn card_art_read_stmts(id: &str) -> Vec<SqlStmt> {
+    vec![
+        SqlStmt::new(CARD_ART_STORED_SQL, vec![text_param(id)]),
+        SqlStmt::new(CARD_ART_CARD_SQL, vec![text_param(id)]),
+    ]
+}
+
+#[derive(Deserialize)]
+struct CardArtOwnerRow {
+    art: Option<String>,
+}
+
+pub fn card_art_facts_from_sets(sets: Vec<Vec<String>>) -> Result<CardArtFacts, AppError> {
+    let [stored, card]: [Vec<String>; 2] = sets
+        .try_into()
+        .map_err(|_| AppError::internal("card art facts: expected 2 result sets"))?;
+    let stored = stored
+        .first()
+        .map(|row| parse_row::<CardArtWrite>("card art", row))
+        .transpose()?;
+    let card_art = card
+        .first()
+        .map(|row| parse_row::<CardArtOwnerRow>("card art owner", row).map(|owner| owner.art))
+        .transpose()?;
+    Ok(CardArtFacts { stored, card_art })
+}
+
+pub fn card_art_create_stmts(ctx: &WriteCtx, entry: &CardArtWrite, audit_id: &str) -> Vec<SqlStmt> {
+    vec![
+        SqlStmt::new(CARD_ART_INSERT_SQL, entry_params(entry)),
+        audit(
+            ctx,
+            Action::Create,
+            &entry.id,
+            all_fields(entry, &[]),
+            audit_id,
+        ),
+    ]
+}
+
+pub fn card_art_update_stmts(
+    ctx: &WriteCtx,
+    entry: &CardArtWrite,
+    changed_fields: Vec<String>,
+    audit_id: &str,
+) -> Vec<SqlStmt> {
+    vec![
+        SqlStmt::new(CARD_ART_UPDATE_SQL, entry_params(entry)),
+        audit(ctx, Action::Update, &entry.id, changed_fields, audit_id),
+    ]
+}
+
+pub fn card_art_delete_stmts(ctx: &WriteCtx, id: &str, audit_id: &str) -> Vec<SqlStmt> {
+    vec![
+        SqlStmt::new(CARD_ART_DELETE_SQL, vec![text_param(id)]),
+        audit(ctx, Action::Delete, id, Vec::new(), audit_id),
+    ]
+}
+
+async fn card_art_facts(db: &D1MasterData, id: &str) -> Result<CardArtFacts, AppError> {
+    card_art_facts_from_sets(db.query_rows(card_art_read_stmts(id)).await?)
+}
 
 pub async fn create_card_art(
-    _db: &D1MasterData,
-    _ctx: &WriteCtx,
-    _art: CardArtWrite,
+    db: &D1MasterData,
+    ctx: &WriteCtx,
+    entry: CardArtWrite,
 ) -> Result<CardArtWrite, AppError> {
-    Err(not_implemented("create_card_art"))
+    let audit_id = new_audit_id();
+    let stmts = card_art_create_stmts(ctx, &entry, &audit_id);
+    if db.run_guarded(WriteKind::Upsert, &audit_id, stmts).await? {
+        return Ok(entry);
+    }
+    let facts = card_art_facts(db, &entry.id).await?;
+    Err(not_applied(facts.check_create(&entry)))
 }
 
 pub async fn update_card_art(
-    _db: &D1MasterData,
-    _ctx: &WriteCtx,
-    _card_id: &str,
-    _art: CardArtWrite,
+    db: &D1MasterData,
+    ctx: &WriteCtx,
+    id: &str,
+    entry: CardArtWrite,
 ) -> Result<CardArtWrite, AppError> {
-    Err(not_implemented("update_card_art"))
+    let facts = card_art_facts(db, id).await?;
+    facts.check_update(&entry)?;
+    let stored = facts
+        .stored
+        .as_ref()
+        .ok_or_else(|| AppError::not_found("Art entry not found."))?;
+    let audit_id = new_audit_id();
+    let fields = changed_fields(stored, &entry, &[]);
+    let stmts = card_art_update_stmts(ctx, &entry, fields, &audit_id);
+    if db.run_guarded(WriteKind::Upsert, &audit_id, stmts).await? {
+        return Ok(entry);
+    }
+    let facts = card_art_facts(db, id).await?;
+    Err(not_applied(facts.check_update(&entry)))
 }
 
-pub async fn delete_card_art(
-    _db: &D1MasterData,
-    _ctx: &WriteCtx,
-    _card_id: &str,
-) -> Result<(), AppError> {
-    Err(not_implemented("delete_card_art"))
+pub async fn delete_card_art(db: &D1MasterData, ctx: &WriteCtx, id: &str) -> Result<(), AppError> {
+    let audit_id = new_audit_id();
+    let stmts = card_art_delete_stmts(ctx, id, &audit_id);
+    if db.run_guarded(WriteKind::Delete, &audit_id, stmts).await? {
+        return Ok(());
+    }
+    let facts = card_art_facts(db, id).await?;
+    Err(not_applied(facts.check_delete()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::master_data::write::AUDIT_AFTER_MAIN_SQL;
+
+    fn ctx() -> WriteCtx {
+        WriteCtx {
+            actor_user_id: "u-admin".to_string(),
+            request_id: "req-1".to_string(),
+            now_secs: 1_795_219_200,
+            today: "2026-11-21".to_string(),
+        }
+    }
+
+    fn entry() -> CardArtWrite {
+        CardArtWrite {
+            id: "the-fool".to_string(),
+            art: "/cards/v3/the-fool-e11e1ee168a4.webp".to_string(),
+            width: 637,
+            height: 1024,
+            rendered_width: 600,
+            rendered_height: 965,
+            sha256: "a".repeat(64),
+            bytes: 51_234,
+        }
+    }
+
+    #[test]
+    fn create_update_delete_batches() {
+        let create = card_art_create_stmts(&ctx(), &entry(), "aud-1");
+        assert_eq!(create.len(), 2);
+        assert_eq!(create[0].sql, CARD_ART_INSERT_SQL);
+        assert_eq!(create[1].sql, AUDIT_AFTER_MAIN_SQL);
+        assert_eq!(
+            create[0].params,
+            vec![
+                SqlParam::Text("the-fool".to_string()),
+                SqlParam::Text("/cards/v3/the-fool-e11e1ee168a4.webp".to_string()),
+                SqlParam::Int(637),
+                SqlParam::Int(1024),
+                SqlParam::Int(600),
+                SqlParam::Int(965),
+                SqlParam::Int(51_234),
+                SqlParam::Text("a".repeat(64)),
+            ]
+        );
+
+        let update = card_art_update_stmts(&ctx(), &entry(), vec!["width".to_string()], "aud-2");
+        assert_eq!(update.len(), 2);
+        assert_eq!(update[0].sql, CARD_ART_UPDATE_SQL);
+        assert_eq!(update[1].sql, AUDIT_AFTER_MAIN_SQL);
+
+        let delete = card_art_delete_stmts(&ctx(), "the-fool", "aud-3");
+        assert_eq!(delete.len(), 2);
+        assert_eq!(delete[0].sql, CARD_ART_DELETE_SQL);
+        assert_eq!(delete[1].sql, AUDIT_AFTER_MAIN_SQL);
+    }
+
+    #[test]
+    fn main_statements_require_the_card_art_to_match() {
+        for sql in [CARD_ART_INSERT_SQL, CARD_ART_UPDATE_SQL] {
+            assert!(
+                sql.contains("EXISTS (SELECT 1 FROM cards c WHERE c.id = ?1 AND c.art = ?2)"),
+                "{sql}"
+            );
+        }
+    }
+
+    #[test]
+    fn facts_parse_from_row_json_sets() {
+        let stored = r#"{"id":"the-fool","art":"/cards/v3/the-fool-e11e1ee168a4.webp","width":637,"height":1024,"renderedWidth":600,"renderedHeight":965,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bytes":51234}"#;
+        let facts = card_art_facts_from_sets(vec![
+            vec![stored.to_string()],
+            vec![r#"{"art":"/cards/v3/the-fool-e11e1ee168a4.webp"}"#.to_string()],
+        ])
+        .unwrap();
+        assert_eq!(facts.stored, Some(entry()));
+        assert_eq!(
+            facts.card_art,
+            Some(Some("/cards/v3/the-fool-e11e1ee168a4.webp".to_string()))
+        );
+        let card_without_art =
+            card_art_facts_from_sets(vec![vec![], vec![r#"{"art":null}"#.to_string()]]).unwrap();
+        assert_eq!(card_without_art.card_art, Some(None));
+        let no_card = card_art_facts_from_sets(vec![vec![], vec![]]).unwrap();
+        assert_eq!(no_card.card_art, None);
+    }
 }

@@ -83,7 +83,7 @@ Expected: task 01 may find `card_rules` missing (it adds it); every other line i
 > Each line ends with the executor tier: `[model/effort]`. Tasks run in order; each is read together with this file. Execution needs p1 merged; it does not need p2 or p4.
 - [x] `01_CARD_RULES_AND_VALIDATION.md`: facts and checks for cards, art entries and love statuses; `Validate` impls; 8 unit tests `[sonnet/medium]`
 - [x] `02_CARD_STORE.md`: card writes in the D1 and memory adapters, shared D1 helpers; 6 unit tests `[sonnet/medium]`
-- [ ] `03_CARD_ART_STORE.md`: art entry writes in both adapters; 3 unit tests `[sonnet/medium]`
+- [x] `03_CARD_ART_STORE.md`: art entry writes in both adapters; 3 unit tests `[sonnet/medium]`
 - [ ] `04_LOVE_STATUS_STORE.md`: love-status writes with `NULL`-row cleanup and daily bump; 3 unit tests `[sonnet/medium]`
 - [ ] `05_SCENARIO_TESTS.md`: 13 host scenario tests, ends red `[sonnet/medium]`
 - [ ] `06_ROUTES.md`: nine write routes; turns task 05 green `[sonnet/medium]`
