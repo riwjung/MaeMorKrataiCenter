@@ -26,7 +26,7 @@ Precondition: tasks 02 to 06 are done. This task adds no production code; its te
 ## 2. Harness
 
 ### File: `admin/tests/spec_002b/taxonomy.rs` (replace the module declarations)
-The harness of task 02 already has the `MemoryMasterData` handle (`Harness.mem`) and `call_as`. Replace the module declarations at the top of the file with:
+The harness of task 02 already has `call_as`; the `MemoryMasterData` fault hooks are reached through `h.store.master_data` (the harness has no separate `mem` field, it would be dead code until this task). Replace the module declarations at the top of the file with:
 ```rust
 mod categories;
 mod cross_cutting;
@@ -227,24 +227,24 @@ fn scenario_25_a_failed_audit_insert_or_an_outage_is_503_and_changes_nothing_for
         let before = reading_config(&h).await;
         let audits_before = master_audits(&h).len();
 
-        h.mem.fail_audit.store(true, Ordering::SeqCst);
+        h.store.master_data.fail_audit.store(true, Ordering::SeqCst);
         for (method, path, body) in write_requests(&id) {
             let (status, headers, error) = call(&h, method.clone(), &path, body).await;
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{method} {path}");
             assert_eq!(error["code"], "SERVICE_UNAVAILABLE");
             common::assert_no_store(&headers);
         }
-        h.mem.fail_audit.store(false, Ordering::SeqCst);
+        h.store.master_data.fail_audit.store(false, Ordering::SeqCst);
         assert_eq!(reading_config(&h).await, before);
         assert_eq!(master_audits(&h).len(), audits_before);
 
-        h.mem.db_down.store(true, Ordering::SeqCst);
+        h.store.master_data.db_down.store(true, Ordering::SeqCst);
         for (method, path, body) in write_requests(&id) {
             let (status, _, error) = call(&h, method.clone(), &path, body).await;
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{method} {path}");
             assert_eq!(error["code"], "SERVICE_UNAVAILABLE");
         }
-        h.mem.db_down.store(false, Ordering::SeqCst);
+        h.store.master_data.db_down.store(false, Ordering::SeqCst);
         assert_eq!(reading_config(&h).await, before);
         assert_eq!(master_audits(&h).len(), audits_before);
     });

@@ -40,7 +40,6 @@ mod categories;
 use crate::common::{self, TestApp};
 use axum::http::{HeaderMap, Method, StatusCode};
 use backend_admin::adapters::memory::MemoryStore;
-use backend_admin::adapters::memory_master_data::MemoryMasterData;
 use backend_admin::ports::AuditEventInput;
 use serde_json::Value;
 use std::sync::Arc;
@@ -48,19 +47,16 @@ use std::sync::Arc;
 pub struct Harness {
     pub app: TestApp,
     pub store: Arc<MemoryStore>,
-    pub mem: Arc<MemoryMasterData>,
     pub token: String,
 }
 
 pub async fn harness() -> Harness {
     let app = common::app();
     let store = app.store.clone();
-    let mem = store.master_data.clone();
     let token = app.admin_token();
     Harness {
         app,
         store,
-        mem,
         token,
     }
 }
