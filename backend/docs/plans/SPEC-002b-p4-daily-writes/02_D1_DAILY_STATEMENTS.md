@@ -191,7 +191,7 @@ mod write_tests {
         .max()
         .unwrap();
         assert_eq!(worst, 7);
-        assert!(2 + worst + 1 <= 12, "worst case is {} statements", 2 + worst + 1);
+        assert!(2 + worst < 12, "worst case is {} statements", 2 + worst + 1);
     }
 
     #[test]
