@@ -71,8 +71,8 @@ PUT unchanged.
 Every write inserts one row into `audit_events`: `event_type` `master_data.<entity>.<action>`
 (`category`, `situation`, `suggestion`, `position`; `create`, `update`, `delete`), `target_id` the key
 or id, `metadata_json` `{"entity":"..","key":"..","action":"..","changed_fields":[..]}` with field
-names only. Create lists every writable field in declaration order (a suggestion create lists
-`category`, `text`, `sort_order`), update lists the fields that differ from the stored record (empty
+names only, in alphabetical order. Create lists every writable field (a suggestion create lists
+`category`, `sort_order`, `text`; the server-assigned `id` is left out), update lists the fields that differ from the stored record (empty
 for an unchanged PUT, still audited), delete lists none.
 
 ## How a write runs
