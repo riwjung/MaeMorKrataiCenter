@@ -96,19 +96,19 @@ fn applied(db: &D1Local, stmts: &[SqlStmt], audit_id: &str) -> bool {
 }
 
 fn assert_not_applied(db: &D1Local, stmts: &[SqlStmt], audit_id: &str) {
-    let before = db.snapshot(MASTER_TABLES);
+    let before = db.snapshot(&MASTER_TABLES);
     let audits = audit_rows(db).len();
     assert!(!applied(db, stmts, audit_id), "the batch must write nothing");
-    assert_eq!(db.snapshot(MASTER_TABLES), before, "master data changed");
+    assert_eq!(db.snapshot(&MASTER_TABLES), before, "master data changed");
     assert_eq!(audit_rows(db).len(), audits, "an audit row was written");
 }
 
 fn assert_fails_unchanged(db: &D1Local, stmts: &[SqlStmt], needle: &str) {
-    let before = db.snapshot(MASTER_TABLES);
+    let before = db.snapshot(&MASTER_TABLES);
     let audits = audit_rows(db).len();
     let err = run_stmts(db, stmts).expect_err("the batch must fail");
     assert!(err.contains(needle), "expected {needle:?} in {err}");
-    assert_eq!(db.snapshot(MASTER_TABLES), before, "a failed batch changed master data");
+    assert_eq!(db.snapshot(&MASTER_TABLES), before, "a failed batch changed master data");
     assert_eq!(audit_rows(db).len(), audits, "a failed batch wrote an audit row");
 }
 
@@ -390,11 +390,11 @@ fn scenario_25_failed_audit_insert_rolls_back_the_card_update() {
     force_audit_failure(&db);
     let mut next = stored.clone();
     next.keyword = "ไม่ควรถูกบันทึก".to_string();
-    let before = db.snapshot(MASTER_TABLES);
+    let before = db.snapshot(&MASTER_TABLES);
     let audits = audit_rows(&db).len();
     let stmts = card_update_stmts(&ctx(), &next, vec!["keyword".to_string()], "aud-1");
     assert!(run_stmts(&db, &stmts).is_err());
-    assert_eq!(db.snapshot(MASTER_TABLES), before);
+    assert_eq!(db.snapshot(&MASTER_TABLES), before);
     assert_eq!(audit_rows(&db).len(), audits);
     assert_eq!(fool(&db).keyword, stored.keyword);
 }

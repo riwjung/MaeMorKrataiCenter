@@ -111,7 +111,7 @@ fn read_meta(db: &D1Local) -> DailyMetadata {
 }
 
 fn snapshot(db: &D1Local) -> Vec<Vec<Row>> {
-    db.snapshot(MASTER_TABLES)
+    db.snapshot(&MASTER_TABLES)
 }
 
 fn text_rows(db: &D1Local, id: &str) -> Vec<Row> {
