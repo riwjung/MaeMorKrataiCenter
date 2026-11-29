@@ -3,6 +3,7 @@
 //! (`common::app()`) to the async style of the tests, so a p1 signature change is fixed here only.
 
 mod categories;
+mod positions;
 mod situations;
 mod suggestions;
 
