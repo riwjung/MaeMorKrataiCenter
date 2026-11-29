@@ -2,3 +2,4 @@
 //! Each module is one check. Later p5 tasks append their `mod` line below.
 
 mod store_contract;
+mod surface;
