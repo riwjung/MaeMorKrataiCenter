@@ -123,6 +123,10 @@ pub fn app() -> TestApp {
 
 impl TestApp {
     fn token(&self, sub: &str, role: Role) -> String {
+        self.token_until(sub, role, NOW + 900)
+    }
+
+    fn token_until(&self, sub: &str, role: Role, exp: u64) -> String {
         sign_es256_jwt(
             &self.kid,
             &self.pkcs8,
@@ -133,7 +137,7 @@ impl TestApp {
                 role,
                 jti: format!("jti-{sub}"),
                 iat: NOW,
-                exp: NOW + 900,
+                exp,
                 nbf: None,
             },
         )
@@ -142,6 +146,12 @@ impl TestApp {
 
     pub fn admin_token(&self) -> String {
         self.token("u-admin", Role::Admin)
+    }
+
+    /// An admin token that stays valid until `exp` (seconds), for tests that move the
+    /// `MemoryStore` clock far past `NOW`.
+    pub fn admin_token_until(&self, exp: u64) -> String {
+        self.token_until("u-admin", Role::Admin, exp)
     }
 
     pub fn user_token(&self) -> String {
