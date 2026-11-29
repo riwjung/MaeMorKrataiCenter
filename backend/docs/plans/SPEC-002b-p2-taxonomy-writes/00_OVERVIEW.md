@@ -82,7 +82,7 @@ Each pattern must match at least once (tasks 02 to 07; task 01 needs only the `t
 > **Execution Policy**: Each task below MUST be executed by a dedicated, fresh **Executor / Coder** agent. Before execution, each agent must read this `00_OVERVIEW.md` file first and run the Preflight. Strictly 1 agent per 1 task. Every task states that a compile, clippy or rustfmt error is a plan defect to report, never fixed with `#[allow]`.
 > Each line ends with the executor tier: `[model/effort]`. Tasks run in order (each builds on the previous ones). Global order (Plan Audit): p1, then p2, then p3, then p4, then p5; p2 runs before p3 because both append to `validate/taxonomy.rs`.
 - [x] `01_SHARED_VALIDATION_AND_DIFF.md`: Validation for the five taxonomy write types (file name kept; the diff helpers were dropped, p1's `changed_fields` is used) `[sonnet/medium]`
-- [ ] `02_CATEGORIES_CREATE_UPDATE.md`: Categories POST and PUT: D1 SQL, memory adapter, routes, shared write helpers, three test files `[sonnet/medium]`
+- [x] `02_CATEGORIES_CREATE_UPDATE.md`: Categories POST and PUT: D1 SQL, memory adapter, routes, shared write helpers, three test files `[sonnet/medium]`
 - [ ] `03_SITUATIONS.md`: Situations POST, PUT, DELETE (nullable category reference, `love` rejected) `[sonnet/medium]`
 - [ ] `04_SUGGESTIONS.md`: Suggestions POST (server UUIDv4), PUT, DELETE `[sonnet/medium]`
 - [ ] `05_POSITIONS.md`: Positions POST, PUT, DELETE `[sonnet/medium]`
