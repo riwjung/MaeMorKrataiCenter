@@ -2,6 +2,7 @@
 //! builders on a seeded local D1 through `support::run_stmts`.
 
 mod categories;
+mod cross_cutting;
 mod positions;
 mod situations;
 mod suggestions;
