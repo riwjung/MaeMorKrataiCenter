@@ -11,7 +11,7 @@ use crate::error::AppError;
 use crate::middleware::security::request_id_and_headers_middleware;
 use crate::ports::AppPorts;
 use crate::routes::auth::{get_me, post_login, post_logout, post_refresh, post_rotate_keys};
-use crate::routes::health::{fallback_not_found, get_health};
+use crate::routes::health::{fallback_method_not_allowed, fallback_not_found, get_health};
 use crate::routes::jwks::get_jwks;
 use axum::middleware::from_fn_with_state;
 use axum::routing::{get, post};
@@ -28,6 +28,8 @@ pub fn build_router(ports: AppPorts) -> Router {
         .route("/v1/auth/logout", post(post_logout))
         .route("/v1/me", get(get_me))
         .route("/v1/admin/auth/keys/rotate", post(post_rotate_keys))
+        // Must come after every `.route(...)` and `.merge(...)`: it covers the routes registered so far.
+        .method_not_allowed_fallback(fallback_method_not_allowed)
         .fallback(fallback_not_found)
         .layer(from_fn_with_state(
             ports.clone(),

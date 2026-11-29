@@ -76,7 +76,7 @@ Spike facts (wrangler 4.168, scratch DB removed): constraint texts `UNIQUE const
 ## 4. Task manifest
 > **Execution policy**: each task below MUST be executed by a dedicated, fresh **Executor / Coder** agent that reads this `00_OVERVIEW.md` first. Strictly 1 agent per task, in order. A compile, clippy or rustfmt error in supplied code is a plan defect to report, never fixed with `#[allow]`. Lean environment for every cargo command: `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4 PATH="$HOME/.cargo/bin:$PATH"`.
 - [x] `01_SHARED_CRATE.md`: crate `backend-master-data`, client re-exports; gates `cargo test -p backend-client`, `make test-d1-read`, `make smoke-local` unchanged `[sonnet/medium]`
-- [ ] `02_ERRORS_405_CORS.md`: contract error constructors, 405/404 fallbacks, CORS `PUT, DELETE` `[sonnet/medium]`
+- [x] `02_ERRORS_405_CORS.md`: contract error constructors, 405/404 fallbacks, CORS `PUT, DELETE` `[sonnet/medium]`
 - [ ] `03_MODEL_VALIDATION.md`: write types, `Validate`, text/limit validators, contract drift test `[sonnet/medium]`
 - [ ] `04_WRITE_ENGINE.md`: `WriteCtx`, `AuditSpec`, changed fields, Bangkok date, `SqlStmt`, probe, error backstop, daily bump `[sonnet/medium]`
 - [ ] `05_STORE_PORTS.md`: `MasterDataStore`, `MasterJson`, both adapter skeletons with entity stubs, `AppPorts` wiring `[sonnet/medium]`

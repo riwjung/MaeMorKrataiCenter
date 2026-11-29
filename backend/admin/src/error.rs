@@ -63,6 +63,46 @@ impl AppError {
         }
     }
 
+    fn client_error(status: StatusCode, code: &'static str, message: String) -> Self {
+        Self {
+            status,
+            code,
+            public_message: message,
+            internal_detail: None,
+            clear_refresh_cookie: None,
+        }
+    }
+
+    /// 400 `VALIDATION_FAILED` (admin contract v0.3.0). The message names the field and
+    /// the rule, never the submitted value.
+    pub fn validation_failed(message: impl Into<String>) -> Self {
+        Self::client_error(StatusCode::BAD_REQUEST, "VALIDATION_FAILED", message.into())
+    }
+
+    /// 400 `INVALID_REFERENCE`: a card, category or love-status key does not exist.
+    pub fn invalid_reference(message: impl Into<String>) -> Self {
+        Self::client_error(StatusCode::BAD_REQUEST, "INVALID_REFERENCE", message.into())
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::client_error(StatusCode::NOT_FOUND, "NOT_FOUND", message.into())
+    }
+
+    /// 409 `CONFLICT`: duplicate key on create, referenced record on delete, or a card `art`
+    /// change while the card has an art entry.
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self::client_error(StatusCode::CONFLICT, "CONFLICT", message.into())
+    }
+
+    /// 405 `METHOD_NOT_ALLOWED` (D15). axum adds the `Allow` header.
+    pub fn method_not_allowed() -> Self {
+        Self::client_error(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "METHOD_NOT_ALLOWED",
+            "Method not allowed for this resource.".to_string(),
+        )
+    }
+
     pub fn payload_too_large() -> Self {
         Self {
             status: StatusCode::PAYLOAD_TOO_LARGE,
@@ -162,5 +202,44 @@ mod tests {
         let err = AppError::internal("SQLITE_CONSTRAINT: users.email leaked detail");
         assert_eq!(err.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert!(!err.public_message.contains("SQLITE"));
+    }
+
+    #[test]
+    fn master_data_codes_match_the_admin_contract() {
+        let cases = [
+            (
+                AppError::validation_failed("Field `name` violates rule `not_blank`."),
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+            ),
+            (
+                AppError::invalid_reference("A referenced record does not exist."),
+                StatusCode::BAD_REQUEST,
+                "INVALID_REFERENCE",
+            ),
+            (
+                AppError::not_found("Resource not found."),
+                StatusCode::NOT_FOUND,
+                "NOT_FOUND",
+            ),
+            (
+                AppError::conflict("A record with this key already exists."),
+                StatusCode::CONFLICT,
+                "CONFLICT",
+            ),
+            (
+                AppError::method_not_allowed(),
+                StatusCode::METHOD_NOT_ALLOWED,
+                "METHOD_NOT_ALLOWED",
+            ),
+        ];
+        for (err, status, code) in cases {
+            assert_eq!(err.status, status);
+            assert_eq!(err.code, code);
+            assert!(err.internal_detail.is_none());
+            let response = err.into_response_with_request_id("req-1");
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
     }
 }
