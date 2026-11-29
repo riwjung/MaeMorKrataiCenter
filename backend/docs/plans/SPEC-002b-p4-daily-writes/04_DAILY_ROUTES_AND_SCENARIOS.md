@@ -10,7 +10,7 @@ reason: "Complete handlers and scenario tests supplied; wiring uses p1's extract
   1. ALWAYS read [00_OVERVIEW.md](./00_OVERVIEW.md) first before starting execution, and run its Preflight checks.
   2. Execute ONLY this single task. When done and verified, terminate so a fresh Executor / Coder agent handles the next task.
   3. Apply exact code below without assumption or improvisation. Order: harness, tests, red, implementation, green, standards check.
-  4. A compile, clippy or rustfmt error in the supplied code is a **plan defect**. Stop and report it as a deviation (workflow 03). Never silence it with `#[allow]`, never improvise a fix. If the error is a p1 name or signature that differs from Cross-Plan Assumptions A4, A5, A12 or A13, report that instead of editing p1 files.
+  4. A compile, clippy or rustfmt error in the supplied code is a **plan defect**. Stop and report it as a deviation (workflow 03). Never silence it with `#[allow]`, never improvise a fix. If the error is a p1 name or signature that differs from Cross-Plan Assumptions A4, A5, A12 or A13, report that instead of editing p1 files. The one permitted p1 file edit is the exact `common.rs` change in section 2.
 
 Lean environment for every command (from `backend/`):
 ```bash
@@ -19,6 +19,7 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 
 ## 1. Action Items
 - [ ] Preflight: tasks 01 to 03 are merged and green. `admin/src/master_data/routes/daily.rs` exists with `pub fn routes() -> Router<AppPorts>` and the GET route (A12). `admin/tests/spec_002b/main.rs` declares `mod common;` and `mod daily;` and `common.rs` exports `app() -> TestApp` (imported here as `App`), `TestApp::{send, admin_token, user_token, inactive_admin_token, store}` and `assert_no_store` (p1 task 07). The Preflight list in `00_OVERVIEW.md` shows the exact assumed signatures.
+- [ ] Harness: add `TestApp::admin_token_until` to `admin/tests/spec_002b/common.rs` (section 2, exact edit)
 - [ ] Replace `admin/tests/spec_002b/daily.rs` with the test file below, see red
 - [ ] Add the handlers and `write_routes()` to `admin/src/master_data/routes/daily.rs` and merge them in `routes()`
 - [ ] Green, standards check, `make check`
@@ -30,7 +31,74 @@ Behavior (SPEC-002b section 6, contract v0.3.0):
 - `WriteCtx::new(actor, request_id, now_secs)` computes `today`, the Bangkok date, once per request from the `Clock` port.
 
 ## 2. Harness
-None beyond p1's `tests/spec_002b/common.rs`. The file below wraps `send` in one local function `call`, so a different `send` signature is a one-line change.
+
+### Why `common.rs` changes (deviation resolution)
+p1's `TestApp::token` signs every token with `iat: NOW` and `exp: NOW + 900` (`NOW = 1_700_000_000`, 2023-11-14). Production auth verifies against the store clock (`ports.clock.now_secs()` in `middleware/auth.rs`, which is `MemoryStore.now_secs` in these tests). The daily scenarios move that clock to Bangkok dates in 2026 and 2027 (about `1_795_xxx_xxx`), so a default token has expired (`claims.exp <= now_secs`) and auth answers `401`. Production auth and the token lifetime stay unchanged. The fix is test-only: one new helper that mints an admin token with a caller-chosen expiry. `iat` is never checked on verification, so keeping `iat: NOW` is fine. p1's `admin_token`, `user_token` and `inactive_admin_token` keep their exact behavior, so foundation, taxonomy and cards tests are untouched (none of them moves the clock; `cards.rs` only reads `now_secs`).
+
+### File: `admin/tests/spec_002b/common.rs` (modify, one edit)
+Find this block inside `impl TestApp` (the private `token` function, unchanged except for its first lines):
+```rust
+impl TestApp {
+    fn token(&self, sub: &str, role: Role) -> String {
+        sign_es256_jwt(
+            &self.kid,
+            &self.pkcs8,
+            &AccessClaims {
+                iss: ISSUER.to_string(),
+                aud: AUDIENCE.to_string(),
+                sub: sub.to_string(),
+                role,
+                jti: format!("jti-{sub}"),
+                iat: NOW,
+                exp: NOW + 900,
+                nbf: None,
+            },
+        )
+        .unwrap()
+    }
+
+    pub fn admin_token(&self) -> String {
+        self.token("u-admin", Role::Admin)
+    }
+```
+and replace it with:
+```rust
+impl TestApp {
+    fn token(&self, sub: &str, role: Role) -> String {
+        self.token_until(sub, role, NOW + 900)
+    }
+
+    fn token_until(&self, sub: &str, role: Role, exp: u64) -> String {
+        sign_es256_jwt(
+            &self.kid,
+            &self.pkcs8,
+            &AccessClaims {
+                iss: ISSUER.to_string(),
+                aud: AUDIENCE.to_string(),
+                sub: sub.to_string(),
+                role,
+                jti: format!("jti-{sub}"),
+                iat: NOW,
+                exp,
+                nbf: None,
+            },
+        )
+        .unwrap()
+    }
+
+    pub fn admin_token(&self) -> String {
+        self.token("u-admin", Role::Admin)
+    }
+
+    /// An admin token that stays valid until `exp` (seconds), for tests that move the
+    /// `MemoryStore` clock far past `NOW`.
+    pub fn admin_token_until(&self, exp: u64) -> String {
+        self.token_until("u-admin", Role::Admin, exp)
+    }
+```
+Touch nothing else in `common.rs` (`user_token`, `inactive_admin_token` and everything below stay as they are). `admin_token_until` is used by `daily.rs` below, so no dead-code warning appears (`admin_token` stays used by p1 to p3 tests).
+
+The daily test file wraps `send` in one local function `call`, so a different `send` signature is a one-line change.
 
 ## 3. Tests
 
@@ -51,6 +119,8 @@ const LAST_SECOND_BANGKOK_2026_11_20: u64 = 1_795_193_999;
 const FIRST_SECOND_BANGKOK_2026_11_21: u64 = 1_795_194_000;
 const LAST_SECOND_BANGKOK_2026_12_31: u64 = 1_798_736_399;
 const FIRST_SECOND_BANGKOK_2027_01_01: u64 = 1_798_736_400;
+/// Token expiry for every daily test (2030-03-17), later than every clock value above.
+const TOKEN_VALID_UNTIL: u64 = 1_900_000_000;
 
 fn call(
     app: &App,
@@ -62,8 +132,10 @@ fn call(
     app.send(method, path, token, body.map(|value| value.to_string()))
 }
 
+/// An admin token that outlives every `set_clock` of this file (the default token lasts 900 s
+/// from `NOW`, 2023, and would answer 401 after the clock moves to 2026).
 fn admin(app: &App) -> String {
-    app.admin_token()
+    app.admin_token_until(TOKEN_VALID_UNTIL)
 }
 
 fn doc(app: &App, token: &str) -> Value {
@@ -734,7 +806,7 @@ fn malformed_path_escape_is_404() {
 ```bash
 cargo test -p backend-admin --test spec_002b daily
 ```
-Expected: the file compiles. 20 of the 23 tests FAIL, mostly with status mismatches such as `left: 405, right: 201` or `left: 404, right: 204` (the write routes do not exist yet). Three tests pass already, because the fallback and the body cap answer the same status before the routes exist: `update_and_delete_of_unknown_entries_are_404`, `oversized_body_is_413` and `malformed_path_escape_is_404`. They guard the behavior after the wiring. If the file does not compile, check A13 first (the `common` helper names and signatures), then report.
+Expected: the file compiles (this also proves the `common.rs` edit of section 2 compiles). 20 of the 23 tests FAIL with status mismatches at their first write call, such as `left: 405, right: 201` (POST on `daily-cards`), `left: 404, right: 204` (DELETE) or `left: 404, right: 200` (PUT on an entry or on `daily-metadata`), because the write routes do not exist yet. No test fails with `left: 401`: every token from `admin()` is valid at the moved clock, so the `doc()` GET after `set_clock` answers 200. A `left: 401, right: 200` at a `doc()` call means the `common.rs` edit or `TOKEN_VALID_UNTIL` is wrong. Three tests pass already, because the fallback and the body cap answer the same status before the routes exist: `update_and_delete_of_unknown_entries_are_404`, `oversized_body_is_413` and `malformed_path_escape_is_404`. They guard the behavior after the wiring. If the file does not compile, check A13 first (the `common` helper names and signatures), then report.
 
 ## 5. Implementation
 
