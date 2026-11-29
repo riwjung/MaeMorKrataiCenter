@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 async-trait = "0.1.88"
+backend-master-data = { path = "../master-data" }
 axum = { version = "0.8", default-features = false, features = ["json", "macros", "query"] }
 base64 = "0.22"
 bytes = "1"

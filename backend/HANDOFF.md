@@ -9,8 +9,8 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ## 1. Executive Summary & Progress
 
-- **Project Status**: `PLANNED (SPEC-002b plans p1 to p5 written and audited 2026-11-27; next: /gb-execute on p1 task 01)` · SPEC-002a verified and deployed to staging 2026-11-26 (admin `7de18622`, client `691103c7`); D13 checks pass; miss CPU above the 10 ms target, accepted for now (D14)
-- **Last Updated**: 2026-11-27
+- **Project Status**: `EXECUTING (SPEC-002b p1 task 01 of 38 done 2026-11-29; next: p1 02_ERRORS_405_CORS)` · SPEC-002a verified and deployed to staging 2026-11-26 (admin `7de18622`, client `691103c7`); D13 checks pass; miss CPU above the 10 ms target, accepted for now (D14)
+- **Last Updated**: 2026-11-29
 - **Owner**: the project owner, alone since 2026-11-24 (frontend and backend). The scaffold was built by a friend who has stopped.
 - **Active Session Agent**: Developer + Claude Code
 - **Progress Snapshot**: Both Workers exist; 98 tests pass (11 more D1 tests behind `make test-d1`) and both build for wasm32 on the owner's Mac (2026-11-26). `admin` has complete auth (SPEC-001). `client` now also serves the four public master-data GETs from D1 (SPEC-002a, local only until the owner deploys). Staging runs on `*.workers.dev` with D1 (no R2 yet) and still holds the pre-SPEC-002a code, schema and no seed; prod is not deployed and there is no custom domain.
@@ -36,6 +36,7 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
   - `migrations/0001_init_auth.sql`: `users`, `sessions`, `jwks_keys`, `audit_events`. Applied through the admin Worker's D1 binding.
   - `migrations/0002_master_data.sql`: 12 master-data tables (DDL only, foreign keys without cascade, nullable `category`).
   - `seed/*.json` + `tools/seed-build` (validates, renders 1,669 upserts) + `make seed-local` / `seed-staging` / `seed-prod` ([CLOUD], confirm first). `tools/d1-local` is the dev-only local-D1 test harness behind `make test-d1`.
+  - `master-data/` (`backend-master-data`, SPEC-002b p1 task 01): shared master-data rows, SQL consts, parse and order helpers used by `client` (and later `admin`).
   - `tools/create-user`: creates a user via `wrangler d1 execute` (password prompted, min 12 chars).
 - **Architecture & Tech Stack**:
   - Core Stack: Rust (workers-rs 0.8.5 + axum 0.8) compiled to `wasm32-unknown-unknown`, one crate per Worker.
@@ -52,7 +53,7 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 ## 3. Active In-Flight Work
 
 - **Active Spec**: [`SPEC-002b`](docs/specs/SPEC-002b-master-data-admin-write.md) (`APPROVED`, `PASSED`, `complex`; amended by D15 2026-11-26). SPEC-002a is `COMPLETED` (2026-11-26).
-- **Active Plan**: SPEC-002b plans written and audited 2026-11-27 (verdict ALIGNED, see [`SPEC-002b-PLAN-AUDIT`](docs/plans/SPEC-002b-PLAN-AUDIT.md); estimate in [`SPEC-002b-ESTIMATE`](docs/plans/SPEC-002b-ESTIMATE.md)): `SPEC-002b-p1-foundation-read` (9 tasks), `-p2-taxonomy-writes` (8), `-p3-cards-art-love` (8), `-p4-daily-writes` (6), `-p5-integration-docs` (6). Execute strictly in order p1, p2, p3, p4, p5 and, inside a plan, task 01 upward, one fresh executor per task (p3 and p4 both edit `master_data/mod.rs`). Next: `/gb-execute` on p1 `01_SHARED_CRATE`. The plans were not compiled; a compile or clippy error found by an executor is a plan defect to report, not to patch. Proto-spec candidates of the plans are `TODO-023` to `TODO-039`. SPEC-002a plans are archived in `docs/plan-records/`.
+- **Active Plan**: SPEC-002b plans written and audited 2026-11-27 (verdict ALIGNED, see [`SPEC-002b-PLAN-AUDIT`](docs/plans/SPEC-002b-PLAN-AUDIT.md); estimate in [`SPEC-002b-ESTIMATE`](docs/plans/SPEC-002b-ESTIMATE.md)): `SPEC-002b-p1-foundation-read` (9 tasks), `-p2-taxonomy-writes` (8), `-p3-cards-art-love` (8), `-p4-daily-writes` (6), `-p5-integration-docs` (6). Execute strictly in order p1, p2, p3, p4, p5 and, inside a plan, task 01 upward, one fresh executor per task (p3 and p4 both edit `master_data/mod.rs`). Progress (2026-11-29): p1 `01_SHARED_CRATE` done (shared crate `master-data/` = `backend-master-data`, client re-exports it; client tests, `make test-d1-read`, `make smoke-local`, `make check` green). Next: p1 `02_ERRORS_405_CORS`. The plans were not compiled; a compile or clippy error found by an executor is a plan defect to report, not to patch. Proto-spec candidates of the plans are `TODO-023` to `TODO-039`. SPEC-002a plans are archived in `docs/plan-records/`.
 - **Current Task In-Flight**: None
 - **Active Battleground**: None
 

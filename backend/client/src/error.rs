@@ -145,6 +145,22 @@ fn log_server_error(request_id: &str, code: &str, detail: &str) {
 #[cfg(not(target_arch = "wasm32"))]
 fn log_server_error(_request_id: &str, _code: &str, _detail: &str) {}
 
+/// Row-parse failures of the shared master-data crate keep the SPEC-002a statuses: a missing
+/// `daily_meta` row is 503 (the seed has not run), any other parse problem is 500.
+impl From<backend_master_data::parse::RowsError> for ClientError {
+    fn from(err: backend_master_data::parse::RowsError) -> Self {
+        match &err {
+            backend_master_data::parse::RowsError::MissingDailyMeta => {
+                Self::service_unavailable(err.to_string())
+            }
+            backend_master_data::parse::RowsError::Decode(_)
+            | backend_master_data::parse::RowsError::SetCount { .. } => {
+                Self::internal(err.to_string())
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

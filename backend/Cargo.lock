@@ -150,6 +150,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "backend-master-data",
  "base64",
  "bytes",
  "d1-local",
@@ -167,6 +168,14 @@ dependencies = [
  "uuid",
  "wasm-bindgen",
  "worker",
+]
+
+[[package]]
+name = "backend-master-data"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

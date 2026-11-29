@@ -1,48 +1,19 @@
-//! D1 side of the master-data port (battleground B1). Every statement is a static
-//! `SELECT` returning one TEXT column `row_json` built with `json_object`, so one string
-//! per row crosses the JS/wasm boundary; serde_json parses it into the typed rows of
-//! `crate::master_data`. Nothing in this module writes to D1 (SPEC-002a §6).
+//! D1 side of the master-data port (battleground B1). The read SQL, the row types and the
+//! row parsers live in the shared `backend-master-data` crate (D16). This module runs the
+//! statements as one D1 batch and maps parse failures to `ClientError`. Nothing here writes.
 
 use crate::error::ClientError;
-use crate::master_data::{
-    CardArtRow, CardRow, CategoryRow, DailyCardRow, DailyMetaRow, DailyRows, LoveStatusRow,
-    PositionRow, ReadingCardRows, ReadingConfigRows, SituationRow, SuggestionRow,
+use crate::master_data::{CardArtRow, DailyRows, ReadingCardRows, ReadingConfigRows};
+use backend_master_data::parse;
+pub use backend_master_data::sql::{
+    CARDS_SQL, CARD_ART_BATCH, CARD_ART_SQL, CATEGORIES_SQL, DAILY_CARDS_BATCH, DAILY_CARDS_SQL,
+    DAILY_META_SQL, LOVE_STATUSES_SQL, POSITIONS_SQL, READING_CARDS_BATCH, READING_CONFIG_BATCH,
+    SITUATIONS_SQL, SUGGESTIONS_SQL,
 };
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use worker::send::SendFuture;
 use worker::D1Database;
-
-pub const LOVE_STATUSES_SQL: &str = r#"SELECT json_object('key', "key", 'daily_label', daily_label, 'reading_label', reading_label, 'daily_sort_order', daily_sort_order, 'reading_sort_order', reading_sort_order) AS row_json FROM love_statuses"#;
-
-pub const CARDS_SQL: &str = r#"SELECT json_object('id', c.id, 'name', c.name, 'keyword', c.keyword, 'art', c.art, 'sort_order', c.sort_order, 'meanings', json((SELECT json_group_object(m.love_status, m.text) FROM card_meanings m WHERE m.card_id = c.id)), 'details', json((SELECT json_group_object(d.love_status, d.text) FROM card_details d WHERE d.card_id = c.id))) AS row_json FROM cards c"#;
-
-pub const CARD_ART_SQL: &str = r#"SELECT json_object('id', a.card_id, 'art', a.art, 'width', a.width, 'height', a.height, 'rendered_width', a.rendered_width, 'rendered_height', a.rendered_height, 'sha256', a.sha256, 'bytes', a.bytes, 'sort_order', c.sort_order) AS row_json FROM card_art a JOIN cards c ON c.id = a.card_id"#;
-
-pub const DAILY_META_SQL: &str = r#"SELECT json_object('schema_version', schema_version, 'version', version, 'updated', updated, 'status', status, 'scope', scope, 'auto_fallback_to_general_or_spread', auto_fallback_to_general_or_spread) AS row_json FROM daily_meta WHERE id = 1"#;
-
-pub const DAILY_CARDS_SQL: &str = r#"SELECT json_object('card_id', d.card_id, 'name', d.name, 'arcana', d.arcana, 'reading_mode', d.reading_mode, 'time_horizon', d.time_horizon, 'orientation', d.orientation, 'content_status', d.content_status, 'approved_for_web', d.approved_for_web, 'theme', d.theme, 'overview', d.overview, 'work', d.work, 'money', d.money, 'rabbit_message', d.rabbit_message, 'colors', d.colors, 'affirmation', d.affirmation, 'summary_theme', d.summary_theme, 'overview_theme', d.overview_theme, 'sort_order', d.sort_order, 'love_by_status', json((SELECT json_group_object(t.love_status, t.text) FROM daily_love_texts t WHERE t.card_id = d.card_id))) AS row_json FROM daily_cards d"#;
-
-pub const CATEGORIES_SQL: &str = r#"SELECT json_object('key', "key", 'label', label, 'icon', icon, 'hint', hint, 'sort_order', sort_order) AS row_json FROM categories"#;
-
-pub const SITUATIONS_SQL: &str = r#"SELECT json_object('key', "key", 'category', category, 'label', label, 'sort_order', sort_order) AS row_json FROM situations"#;
-
-pub const SUGGESTIONS_SQL: &str = r#"SELECT json_object('id', id, 'category', category, 'text', text, 'sort_order', sort_order) AS row_json FROM suggestions"#;
-
-pub const POSITIONS_SQL: &str = r#"SELECT json_object('key', "key", 'label', label, 'sort_order', sort_order) AS row_json FROM positions"#;
-
-/// One `D1Database::batch` per endpoint. The `*_from_sets` functions read the result sets
-/// in this order.
-pub const READING_CARDS_BATCH: &[&str] = &[LOVE_STATUSES_SQL, CARDS_SQL];
-pub const DAILY_CARDS_BATCH: &[&str] = &[DAILY_META_SQL, LOVE_STATUSES_SQL, DAILY_CARDS_SQL];
-pub const CARD_ART_BATCH: &[&str] = &[CARD_ART_SQL];
-pub const READING_CONFIG_BATCH: &[&str] = &[
-    CATEGORIES_SQL,
-    SITUATIONS_SQL,
-    SUGGESTIONS_SQL,
-    POSITIONS_SQL,
-    LOVE_STATUSES_SQL,
-];
 
 #[derive(Deserialize)]
 struct SqlRow {
@@ -74,55 +45,23 @@ pub async fn query_row_sets(
 }
 
 pub fn parse_rows<T: DeserializeOwned>(rows: &[String]) -> Result<Vec<T>, ClientError> {
-    rows.iter()
-        .map(|row| {
-            serde_json::from_str(row)
-                .map_err(|e| ClientError::internal(format!("master-data row decode error: {e}")))
-        })
-        .collect()
-}
-
-fn exact_sets<const N: usize>(sets: Vec<Vec<String>>) -> Result<[Vec<String>; N], ClientError> {
-    let count = sets.len();
-    sets.try_into()
-        .map_err(|_| ClientError::internal(format!("expected {N} D1 result sets, got {count}")))
+    parse::parse_rows(rows).map_err(ClientError::from)
 }
 
 pub fn reading_cards_from_sets(sets: Vec<Vec<String>>) -> Result<ReadingCardRows, ClientError> {
-    let [love_statuses, cards] = exact_sets::<2>(sets)?;
-    Ok(ReadingCardRows {
-        love_statuses: parse_rows::<LoveStatusRow>(&love_statuses)?,
-        cards: parse_rows::<CardRow>(&cards)?,
-    })
+    parse::reading_cards_from_sets(sets).map_err(ClientError::from)
 }
 
 pub fn daily_from_sets(sets: Vec<Vec<String>>) -> Result<DailyRows, ClientError> {
-    let [meta, love_statuses, cards] = exact_sets::<3>(sets)?;
-    let meta = parse_rows::<DailyMetaRow>(&meta)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| ClientError::service_unavailable("daily_meta row missing; run the seed"))?;
-    Ok(DailyRows {
-        meta,
-        love_statuses: parse_rows::<LoveStatusRow>(&love_statuses)?,
-        cards: parse_rows::<DailyCardRow>(&cards)?,
-    })
+    parse::daily_from_sets(sets).map_err(ClientError::from)
 }
 
 pub fn card_art_from_sets(sets: Vec<Vec<String>>) -> Result<Vec<CardArtRow>, ClientError> {
-    let [art] = exact_sets::<1>(sets)?;
-    parse_rows::<CardArtRow>(&art)
+    parse::card_art_from_sets(sets).map_err(ClientError::from)
 }
 
 pub fn reading_config_from_sets(sets: Vec<Vec<String>>) -> Result<ReadingConfigRows, ClientError> {
-    let [categories, situations, suggestions, positions, love_statuses] = exact_sets::<5>(sets)?;
-    Ok(ReadingConfigRows {
-        categories: parse_rows::<CategoryRow>(&categories)?,
-        situations: parse_rows::<SituationRow>(&situations)?,
-        suggestions: parse_rows::<SuggestionRow>(&suggestions)?,
-        positions: parse_rows::<PositionRow>(&positions)?,
-        love_statuses: parse_rows::<LoveStatusRow>(&love_statuses)?,
-    })
+    parse::reading_config_from_sets(sets).map_err(ClientError::from)
 }
 
 #[cfg(test)]
