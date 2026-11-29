@@ -83,6 +83,6 @@ Spike facts (wrangler 4.168, scratch DB removed): constraint texts `UNIQUE const
 - [x] `06_ADMIN_READS.md`: read assembly, the four admin GETs, route tree `[sonnet/medium]`
 - [x] `07_SCENARIO_HARNESS.md`: `tests/spec_002b` helpers and scenarios 8, 9, 10 (reads; writes ignored until p5), 13, B1, 503, preflight `[sonnet/medium]`
 - [x] `08_D1_WRITE_HARNESS.md`: `tests/d1_write` helpers, engine and admin-read SQL on real local D1, `make test-d1-write` `[sonnet/medium]`
-- [ ] `09_DOCUMENTATION.md`: feature doc `docs/knowledges/features/master-data-admin.md`, architecture and code-standards updates `[sonnet/medium]`
+- [x] `09_DOCUMENTATION.md`: feature doc `docs/knowledges/features/master-data-admin.md`, architecture and code-standards updates `[sonnet/medium]`
 
 Test counts added by this plan: master-data crate 6; admin unit tests 4 (task 02) + 17 (task 03) + 17 (task 04) + 9 (task 05) + 5 (task 06) = 52; `spec_002b` 8 run + 3 ignored; `d1_write` 6 (ignored in `cargo test`, run by `make test-d1-write`).

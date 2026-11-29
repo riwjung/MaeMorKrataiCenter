@@ -25,6 +25,7 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 - Runner: `cargo test`; command: `cargo test --workspace --locked`.
 - Host tests use in-memory adapters (`MemoryClientStore`, `tower::ServiceExt::oneshot`).
 - SQL tests run through `make test-d1` with the `tools/d1-local` crate (see `features/master-data.md`).
+- Admin master-data SQL runs through `make test-d1-write` (real local D1, `admin/tests/d1_write/`). `make test-d1` depends on it, next to `make test-d1-read`.
 - Layout: unit tests sit next to the code, integration tests in `<crate>/tests/`. The D1 tests of `seed-build` are in `tools/seed-build/tests/d1/`.
 
 ## 3. Conventions
@@ -41,6 +42,10 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 - 2026-11-26 SPEC-002a-p1-schema-seed: Test helpers shared by test binaries of different crates live in a dev-only crate (`tools/d1-local`). Helpers used by several modules of one test binary live in that binary (`tests/d1/main.rs` plus modules), so no `dead_code` allowance is needed (enforced by: review only).
 - 2026-11-26 SPEC-002a-p1-schema-seed: D1 tests are `#[ignore = "needs npx wrangler and local D1; run with make test-d1"]` (enforced by: review only).
 - 2026-11-26 SPEC-002a-p1-schema-seed: The seed upsert is always `ON CONFLICT(<pk>) DO UPDATE`, never `INSERT OR REPLACE`. REPLACE deletes the row first, which fails on foreign keys and loses rows that are not in the seed (enforced by: `tools/seed-build/tests/d1/seed.rs`).
+- 2026-11-27 SPEC-002b-p1-foundation-read: Code shared by both Workers lives in `master-data/` (no `worker` dependency). A Worker crate never depends on the other Worker crate, because each exports `#[event(fetch)]` (enforced by: review only).
+- 2026-11-27 SPEC-002b-p1-foundation-read: A trait implemented by entity files across plans has one `impl` per adapter that delegates to free functions in the entity files. Entity plans replace function bodies, never the trait impl (enforced by: review only).
+- 2026-11-27 SPEC-002b-p1-foundation-read: Admin write batches follow the anchored-batch rule. D1 tests prove "nothing changed" with `support::snapshot`, which includes `audit_events` (enforced by: review only).
+- 2026-11-27 SPEC-002b-p1-foundation-read: Format D1 errors through `D1Error::cause()` or the `Display` of `worker::Error`, never a bare `D1Error` with `{}`, which throws in wasm (enforced by: review only).
 
 ## Patterns from SPEC-002a (client read path)
 
