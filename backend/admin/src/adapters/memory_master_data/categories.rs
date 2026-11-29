@@ -4,7 +4,6 @@
 use super::MemoryMasterData;
 use crate::error::AppError;
 use crate::master_data::model::CategoryWrite;
-use crate::master_data::store::not_implemented;
 use crate::master_data::write::{all_fields, changed_fields, Action, AuditSpec, Entity, WriteCtx};
 use backend_master_data::rows::CategoryRow;
 
@@ -73,12 +72,57 @@ pub fn update_category(
     })
 }
 
-/// p1's stub, unchanged: `mod.rs` still delegates here. Task 06 replaces it (and then removes the
-/// `not_implemented` import).
+/// D10 on the memory adapter: same moves and the same audit order as the D1 batch
+/// (situations by `sort_order` then key, suggestions by `sort_order` then id, the category last).
 pub fn delete_category(
-    _store: &MemoryMasterData,
-    _ctx: &WriteCtx,
-    _key: &str,
+    store: &MemoryMasterData,
+    ctx: &WriteCtx,
+    key: &str,
 ) -> Result<(), AppError> {
-    Err(not_implemented("delete_category"))
+    store.apply_write(ctx, |state| {
+        if state.categories.remove(key).is_none() {
+            return Err(AppError::not_found("Category not found."));
+        }
+        let mut audits = Vec::new();
+
+        let mut situations: Vec<_> = state
+            .situations
+            .values_mut()
+            .filter(|s| s.category.as_deref() == Some(key))
+            .collect();
+        situations.sort_by(|a, b| (a.sort_order, &a.key).cmp(&(b.sort_order, &b.key)));
+        for situation in situations {
+            situation.category = None;
+            audits.push(AuditSpec {
+                entity: Entity::Situation,
+                action: Action::Update,
+                key: situation.key.clone(),
+                changed_fields: vec!["category".to_string()],
+            });
+        }
+
+        let mut suggestions: Vec<_> = state
+            .suggestions
+            .values_mut()
+            .filter(|s| s.category.as_deref() == Some(key))
+            .collect();
+        suggestions.sort_by(|a, b| (a.sort_order, &a.id).cmp(&(b.sort_order, &b.id)));
+        for suggestion in suggestions {
+            suggestion.category = None;
+            audits.push(AuditSpec {
+                entity: Entity::Suggestion,
+                action: Action::Update,
+                key: suggestion.id.clone(),
+                changed_fields: vec!["category".to_string()],
+            });
+        }
+
+        audits.push(AuditSpec {
+            entity: Entity::Category,
+            action: Action::Delete,
+            key: key.to_string(),
+            changed_fields: Vec::new(),
+        });
+        Ok(((), audits))
+    })
 }

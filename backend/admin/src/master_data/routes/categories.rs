@@ -44,8 +44,24 @@ async fn update_category(
     }
 }
 
+async fn delete_category(
+    RequireAdmin(caller): RequireAdmin,
+    State(ports): State<AppPorts>,
+    Extension(req_id): Extension<RequestId>,
+    Path(key): Path<String>,
+) -> Response {
+    let ctx = write_ctx(&ports, &caller, &req_id);
+    match ports.master_data.delete_category(&ctx, &key).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => err.into_response_with_request_id(&req_id.0),
+    }
+}
+
 pub fn routes() -> Router<AppPorts> {
     Router::new()
         .route("/v1/admin/categories", post(create_category))
-        .route("/v1/admin/categories/{key}", put(update_category))
+        .route(
+            "/v1/admin/categories/{key}",
+            put(update_category).delete(delete_category),
+        )
 }

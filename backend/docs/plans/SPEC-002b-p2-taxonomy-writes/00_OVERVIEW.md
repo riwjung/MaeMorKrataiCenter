@@ -86,7 +86,7 @@ Each pattern must match at least once (tasks 02 to 07; task 01 needs only the `t
 - [x] `03_SITUATIONS.md`: Situations POST, PUT, DELETE (nullable category reference, `love` rejected) `[sonnet/medium]`
 - [x] `04_SUGGESTIONS.md`: Suggestions POST (server UUIDv4), PUT, DELETE `[sonnet/medium]`
 - [x] `05_POSITIONS.md`: Positions POST, PUT, DELETE `[sonnet/medium]`
-- [ ] `06_CATEGORY_DELETE_D10.md`: Category DELETE with the set-based D10 batch and one audit row per moved item (scenarios 18, 21, 22) `[sonnet/medium]`
+- [x] `06_CATEGORY_DELETE_D10.md`: Category DELETE with the set-based D10 batch and one audit row per moved item (scenarios 18, 21, 22) `[sonnet/medium]`
 - [ ] `07_CROSS_CUTTING_TESTS.md`: Auth matrix, 405/404, 413, 503 atomicity, round trip, statement budget; red by mutation `[sonnet/medium]`
 - [ ] `08_DOCUMENTATION.md`: Feature doc, architecture note, learned rules `[haiku/low]`
 
