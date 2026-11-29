@@ -2,6 +2,11 @@
 //! The bump is shared with love-status writes (SPEC-002b-p3), so SPEC-002b-p1 owns it.
 
 use crate::adapters::d1_master_data::stmt::{SqlParam, SqlStmt};
+use crate::adapters::d1_master_data::D1MasterData;
+use crate::error::AppError;
+use crate::master_data::model::{DailyCardWrite, DailyMetadata, DailyMetadataWrite};
+use crate::master_data::store::not_implemented;
+use crate::master_data::write::WriteCtx;
 
 /// Sets daily `updated` to `?1` and the trailing `-YYYY-MM-DD` of `version` to `-?1`
 /// (appended when missing). Anchored on the audit id `?2`, so it runs only when the write
@@ -17,6 +22,39 @@ pub fn daily_bump_stmt(today: &str, audit_id: &str) -> SqlStmt {
             SqlParam::Text(audit_id.to_string()),
         ],
     )
+}
+
+pub async fn create_daily_card(
+    _db: &D1MasterData,
+    _ctx: &WriteCtx,
+    _entry: DailyCardWrite,
+) -> Result<DailyCardWrite, AppError> {
+    Err(not_implemented("create_daily_card"))
+}
+
+pub async fn update_daily_card(
+    _db: &D1MasterData,
+    _ctx: &WriteCtx,
+    _card_id: &str,
+    _entry: DailyCardWrite,
+) -> Result<DailyCardWrite, AppError> {
+    Err(not_implemented("update_daily_card"))
+}
+
+pub async fn delete_daily_card(
+    _db: &D1MasterData,
+    _ctx: &WriteCtx,
+    _card_id: &str,
+) -> Result<(), AppError> {
+    Err(not_implemented("delete_daily_card"))
+}
+
+pub async fn update_daily_metadata(
+    _db: &D1MasterData,
+    _ctx: &WriteCtx,
+    _metadata: DailyMetadataWrite,
+) -> Result<DailyMetadata, AppError> {
+    Err(not_implemented("update_daily_metadata"))
 }
 
 #[cfg(test)]

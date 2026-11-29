@@ -1,6 +1,8 @@
+use crate::adapters::d1_master_data::D1MasterData;
 use crate::auth::jwt::{PublicJwk, Role};
 use crate::config::{AppConfig, Environment};
 use crate::error::AppError;
+use crate::master_data::store::MasterDataStore;
 use crate::ports::{
     AppPorts, AuditEventInput, AuthRepo, Clock, JwksKeyRecord, RateLimitPort, RefreshOutcome,
     SecretStore, SessionRecord, StorageProbe, UserRecord,
@@ -94,6 +96,7 @@ impl WorkerEnvAdapter {
 
     pub fn into_ports(self) -> Result<AppPorts, AppError> {
         let config = self.load_config()?;
+        let master_data: Arc<dyn MasterDataStore> = Arc::new(D1MasterData::new(self.db()?));
         let shared = Arc::new(self);
         Ok(AppPorts {
             config,
@@ -102,6 +105,7 @@ impl WorkerEnvAdapter {
             rate_limiter: shared.clone(),
             secrets: shared.clone(),
             clock: shared,
+            master_data,
         })
     }
 }

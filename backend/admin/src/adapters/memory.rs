@@ -1,3 +1,4 @@
+use crate::adapters::memory_master_data::MemoryMasterData;
 use crate::auth::jwt::PublicJwk;
 use crate::config::{AppConfig, Environment};
 use crate::error::AppError;
@@ -15,7 +16,9 @@ pub struct MemoryStore {
     pub users: Mutex<HashMap<String, UserRecord>>,
     pub sessions: Mutex<HashMap<String, SessionRecord>>,
     pub jwks_keys: Mutex<Vec<JwksKeyRecord>>,
-    pub audit_events: Mutex<Vec<AuditEventInput>>,
+    /// Shared with `master_data`, so admin master-data writes and SPEC-001 events land in one list.
+    pub audit_events: Arc<Mutex<Vec<AuditEventInput>>>,
+    pub master_data: Arc<MemoryMasterData>,
     pub rate_counts: Mutex<HashMap<String, u32>>,
     pub rate_limit_max: AtomicU64,
     pub db_healthy: AtomicBool,
@@ -27,6 +30,7 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     pub fn new(pepper: impl Into<String>, kek_b64: impl Into<String>) -> Arc<Self> {
+        let audit_events: Arc<Mutex<Vec<AuditEventInput>>> = Arc::default();
         Arc::new(Self {
             db_healthy: AtomicBool::new(true),
             r2_healthy: AtomicBool::new(true),
@@ -34,6 +38,10 @@ impl MemoryStore {
             now_secs: AtomicU64::new(1_700_000_000),
             pepper: pepper.into(),
             kek_b64: kek_b64.into(),
+            master_data: Arc::new(MemoryMasterData::seeded_with_audit(Arc::clone(
+                &audit_events,
+            ))),
+            audit_events,
             ..Default::default()
         })
     }
@@ -55,6 +63,7 @@ impl MemoryStore {
             rate_limiter: self.clone(),
             secrets: self.clone(),
             clock: self.clone(),
+            master_data: self.master_data.clone(),
         }
     }
 }

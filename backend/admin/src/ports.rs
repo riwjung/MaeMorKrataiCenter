@@ -1,6 +1,7 @@
 use crate::auth::jwt::{PublicJwk, Role};
 use crate::config::AppConfig;
 use crate::error::AppError;
+use crate::master_data::store::MasterDataStore;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -115,4 +116,5 @@ pub struct AppPorts {
     pub rate_limiter: Arc<dyn RateLimitPort>,
     pub secrets: Arc<dyn SecretStore>,
     pub clock: Arc<dyn Clock>,
+    pub master_data: Arc<dyn MasterDataStore>,
 }
