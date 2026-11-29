@@ -3,3 +3,4 @@
 
 mod store_contract;
 mod surface;
+mod traceability;
