@@ -78,7 +78,7 @@ Spike facts (wrangler 4.168, scratch DB removed): constraint texts `UNIQUE const
 - [x] `01_SHARED_CRATE.md`: crate `backend-master-data`, client re-exports; gates `cargo test -p backend-client`, `make test-d1-read`, `make smoke-local` unchanged `[sonnet/medium]`
 - [x] `02_ERRORS_405_CORS.md`: contract error constructors, 405/404 fallbacks, CORS `PUT, DELETE` `[sonnet/medium]`
 - [x] `03_MODEL_VALIDATION.md`: write types, `Validate`, text/limit validators, contract drift test `[sonnet/medium]`
-- [ ] `04_WRITE_ENGINE.md`: `WriteCtx`, `AuditSpec`, changed fields, Bangkok date, `SqlStmt`, probe, error backstop, daily bump `[sonnet/medium]`
+- [x] `04_WRITE_ENGINE.md`: `WriteCtx`, `AuditSpec`, changed fields, Bangkok date, `SqlStmt`, probe, error backstop, daily bump `[sonnet/medium]`
 - [ ] `05_STORE_PORTS.md`: `MasterDataStore`, `MasterJson`, both adapter skeletons with entity stubs, `AppPorts` wiring `[sonnet/medium]`
 - [ ] `06_ADMIN_READS.md`: read assembly, the four admin GETs, route tree `[sonnet/medium]`
 - [ ] `07_SCENARIO_HARNESS.md`: `tests/spec_002b` helpers and scenarios 8, 9, 10 (reads; writes ignored until p5), 13, B1, 503, preflight `[sonnet/medium]`
