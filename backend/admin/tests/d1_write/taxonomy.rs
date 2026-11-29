@@ -3,6 +3,7 @@
 
 mod categories;
 mod situations;
+mod suggestions;
 
 use backend_admin::master_data::write::WriteCtx;
 

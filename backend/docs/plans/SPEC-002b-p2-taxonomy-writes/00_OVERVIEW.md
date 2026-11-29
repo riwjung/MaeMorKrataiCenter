@@ -84,7 +84,7 @@ Each pattern must match at least once (tasks 02 to 07; task 01 needs only the `t
 - [x] `01_SHARED_VALIDATION_AND_DIFF.md`: Validation for the five taxonomy write types (file name kept; the diff helpers were dropped, p1's `changed_fields` is used) `[sonnet/medium]`
 - [x] `02_CATEGORIES_CREATE_UPDATE.md`: Categories POST and PUT: D1 SQL, memory adapter, routes, shared write helpers, three test files `[sonnet/medium]`
 - [x] `03_SITUATIONS.md`: Situations POST, PUT, DELETE (nullable category reference, `love` rejected) `[sonnet/medium]`
-- [ ] `04_SUGGESTIONS.md`: Suggestions POST (server UUIDv4), PUT, DELETE `[sonnet/medium]`
+- [x] `04_SUGGESTIONS.md`: Suggestions POST (server UUIDv4), PUT, DELETE `[sonnet/medium]`
 - [ ] `05_POSITIONS.md`: Positions POST, PUT, DELETE `[sonnet/medium]`
 - [ ] `06_CATEGORY_DELETE_D10.md`: Category DELETE with the set-based D10 batch and one audit row per moved item (scenarios 18, 21, 22) `[sonnet/medium]`
 - [ ] `07_CROSS_CUTTING_TESTS.md`: Auth matrix, 405/404, 413, 503 atomicity, round trip, statement budget; red by mutation `[sonnet/medium]`

@@ -4,6 +4,7 @@
 
 mod categories;
 mod situations;
+mod suggestions;
 
 use crate::common::{self, TestApp};
 use axum::http::{HeaderMap, Method, StatusCode};
