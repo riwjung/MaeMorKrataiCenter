@@ -12,7 +12,7 @@ reason: "Complete test file supplied; runs on host through the memory adapter; r
   3. Apply exact code below without assumption or improvisation. This task ends at **red**: task 06 adds the routes and turns these tests green.
   4. A compile, clippy or rustfmt error in the supplied code is a **plan defect**. Stop and report it as a deviation (workflow 03). Never silence it with `#[allow]`, never improvise a fix. If a `common` helper differs from Cross-Plan Assumption A13, report that instead of editing p1 files.
 
-**Preconditions:** tasks 01 to 04 are done. Audit field names follow p1's `all_fields` / `changed_fields` (alphabetical, dotted map keys). p1 has created `admin/tests/spec_002b/main.rs` (declares `mod cards;`), `common.rs` and the four admin GET routes.
+**Preconditions:** tasks 01 to 04 and 04b are done (04b makes `GET /v1/admin/card-art` answer `{"cards": [...]}`, which this file's `art_entry` helper reads). Audit field names follow p1's `all_fields` / `changed_fields` (alphabetical, dotted map keys). p1 has created `admin/tests/spec_002b/main.rs` (declares `mod cards;`), `common.rs` and the four admin GET routes.
 
 Lean environment (from `backend/`):
 ```bash
