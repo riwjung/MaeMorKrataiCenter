@@ -39,7 +39,7 @@ name = "maemorkratai-backend-admin-staging"
 
 [env.staging.vars]
 ENVIRONMENT = "staging"
-ALLOWED_ORIGINS = "https://admin-staging.maemorkratai.com"
+ALLOWED_ORIGINS = "https://admin-staging.maemorkratai.com,https://mmk-frontend-admin.maemorkratai.workers.dev"
 JWT_ISSUER = "https://maemorkratai-backend-admin-staging.maemorkratai.workers.dev"
 JWT_AUDIENCE = "maemorkratai-admin"
 ACCESS_TOKEN_TTL_SECS = "900"

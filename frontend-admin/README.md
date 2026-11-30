@@ -1,12 +1,49 @@
 # frontend-admin
 
-Admin dashboard (frontend side):
+Admin back office for MaeMorKratai (แม่หมอกระต่าย). v1 ([SPEC-FA01](docs/SPEC-FA01-master-data-editor.md)): log in and edit all tarot master data (cards, card art, daily cards and metadata, categories, situations, suggestions, positions, love statuses) through the admin API.
 
-- Site overview
-- Reader scoring page for the 3+1 card data ([`docs/context/11-phase-2-plan.md`](../docs/context/11-phase-2-plan.md), item 9)
-- Competitor clip research (collect and review ideas from competitor videos)
-- Control panel for the content automation program
+Talks to the admin Worker ([`backend/admin`](../backend/admin)) only through the contract in [`docs/api/admin/openapi.yaml`](../docs/api/admin/openapi.yaml). Login uses the existing admin auth: the access JWT stays in memory, the refresh token is the API's HttpOnly cookie.
 
-Talks to the admin Worker ([`backend/admin`](../backend/admin)) only through the API in [`docs/api/admin/`](../docs/api/admin). Login uses the existing admin auth (access JWT + HttpOnly refresh cookie, see SPEC-001).
+Later menus (overview numbers, reader scoring for 3+1, competitor research, Content Studio) wait for their APIs. Reference for the old version: `MaeMorKratai/services/social-center` in the old repo.
 
-Status: empty. Reference for the previous version: `MaeMorKratai/services/social-center` (Next.js + FastAPI + SQLite) in the old repo.
+## Stack
+
+Next.js 16 static export (`output: "export"`), React 19, TypeScript strict, no UI library. Served as a Cloudflare Worker with static assets (`wrangler.jsonc`, no Worker code). Read `node_modules/next/dist/docs/` before using Next APIs (Next 16 differs from older versions).
+
+| Path | What |
+|---|---|
+| `src/lib/` | API client (token in memory, one shared refresh on 401, one retry), typed endpoints, contract validators, Thai error text, love-status map helpers. Unit tests `*.test.ts` run on Node's test runner. |
+| `src/components/` | Auth provider and route guard, header, generic `RecordEditor` (table + edit panel, used by every section), field renderer. |
+| `src/app/` | Pages: `/login/`, `/`, `/cards/`, `/card-art/`, `/daily/`, `/reading-config/`. |
+| `scripts/write-headers.mjs` | Writes `public/_headers` at build time (CSP with the API origin in `connect-src`, noindex, no framing). |
+| `scripts/e2e-local.sh` + `e2e-local.mjs` | Local end-to-end run in Chrome against the real admin Worker on local D1. |
+
+## Commands
+
+```sh
+cd frontend-admin
+npm ci
+npm run dev          # http://127.0.0.1:3000 (an allowed dev origin of the admin Worker)
+npm run typecheck
+npm test             # unit tests (Node >= 22.18)
+npm run build        # static export to out/, API = NEXT_PUBLIC_ADMIN_API_URL (default http://127.0.0.1:8787)
+```
+
+For `npm run dev`, start the admin Worker first: `cd ../backend && make migrate-local seed-local dev-admin`, and create a local owner once with `make create-user EMAIL=you@example.test ROLE=owner ENV=dev`.
+
+## Local end-to-end check
+
+```sh
+npm run build        # local build (API http://127.0.0.1:8787)
+npm run e2e:local
+```
+
+It snapshots `backend/admin/.wrangler/state`, migrates and seeds local D1, creates a throwaway owner with a random password, starts the admin Worker (8787) and serves `out/` with its `_headers` (3000), then drives Chrome (`playwright-core`, system Chrome): login, reload keeps the session, no token in browser storage, one edit (reverted) or create + delete in every write group (18 writes), client-side validation, logout. It prints the audit rows the run wrote and restores the snapshot on exit. Stop `make dev-admin` first (same port and state). Never run it against staging.
+
+## Staging (owner steps; they change Cloudflare)
+
+1. The admin Worker must allow this site's origin. `backend/admin/wrangler.toml` `[env.staging.vars] ALLOWED_ORIGINS` includes `https://mmk-frontend-admin.maemorkratai.workers.dev`; deploy it: `cd ../backend && make deploy-staging`.
+2. Deploy this app: `npm run deploy:staging` (builds with the staging API URL, then `wrangler deploy`). First time: `npx wrangler login` if needed.
+3. Open `https://mmk-frontend-admin.maemorkratai.workers.dev`, log in with the staging owner, make one reversible edit.
+
+Both hosts are under `maemorkratai.workers.dev` (`workers.dev` is a public suffix), so the refresh cookie is same-site and works in Safari and Chrome. The refresh endpoint allows 10 calls per minute per IP; every full page load spends one, in-app navigation spends none.

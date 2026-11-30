@@ -17,8 +17,8 @@ All folders are maintained by the user. The backend scaffold was built by a frie
 | Folder | State |
 |---|---|
 | `frontend-client/` | Customer tarot site. Next.js 16 static export. Vercel is production (bundled JSON). The Cloudflare Worker `mmk-frontend-client` auto-deploys from `main` and reads master data from the staging API, with the bundled JSON as fallback (`src/lib/master-data.ts`). |
-| `frontend-admin/` | Empty. Future dashboard, reader scoring page, content automation control. |
-| `backend/` | Rust Workers `client/` and `admin/` sharing D1 (R2 not enabled yet). SPEC-001 auth and SPEC-002a (master-data schema, seed, public GETs) are done and deployed to staging on `*.workers.dev`. SPEC-002b (admin writes) is being planned. **Current state and next steps: `backend/HANDOFF.md`.** |
+| `frontend-admin/` | v1 built (SPEC-FA01, 2026-11-30): login + editor for all master data through the admin API. Next.js 16 static export on a Cloudflare Worker `mmk-frontend-admin` (staging deploy pending). See `frontend-admin/README.md`. Later: dashboard, reader scoring, content automation. |
+| `backend/` | Rust Workers `client/` and `admin/` sharing D1 (R2 not enabled yet). SPEC-001 auth and SPEC-002a (master-data schema, seed, public GETs) are done and deployed to staging on `*.workers.dev`. SPEC-002b (admin master-data writes) is verified and on staging. **Current state and next steps: `backend/HANDOFF.md`.** |
 | `docs/` | Project context (English), API contracts, reading rules. |
 
 ## Read before working
@@ -35,6 +35,16 @@ All folders are maintained by the user. The backend scaffold was built by a frie
 - Never add real reader answers, audio, or holdout data. Never invent tarot meanings; content comes from the reader.
 - Ask before pushing, deploying, or spending money on any paid service.
 - Commit and push only when the user asks.
+
+## frontend-admin commands
+
+```sh
+cd frontend-admin
+npm ci
+npm run dev          # http://127.0.0.1:3000, needs `make dev-admin` in backend/
+npm run typecheck && npm test && npm run build
+npm run e2e:local    # Chrome against the local admin Worker; restores local D1 afterwards
+```
 
 ## frontend-client commands
 
