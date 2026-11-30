@@ -56,7 +56,7 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 | `TODO-019` | Contract conformance test generated from `openapi.yaml` (`P2-PS2`) | client | Low | PROPOSED | SPEC-002a plan audit | - |
 | `TODO-020` | Cache hit-ratio and miss-CPU observability (`P2-PS3`) | client | Low | PROPOSED | SPEC-002a plan audit | - |
 | `TODO-021` | Cross-origin write to a master-data path answers 403, not 405: document and test it | client | Low | PROPOSED | SPEC-002a verification | - |
-| `TODO-022` | Replace the `unsafe` no-op waker in `client/tests/support` with `Waker::noop()` | client | Low | PROPOSED | SPEC-002a verification | - |
+| `TODO-022` | Replace every `unsafe` no-op waker with `Waker::noop()` (client and admin, extended in SPEC-002b verification) | both | Low | PROPOSED | SPEC-002a verification | - |
 | `TODO-023` | DB-level guard against `category = 'love'` situations (`PS-P2-01`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
 | `TODO-024` | Single-row reads on the update paths of taxonomy writes (`PS-P2-02`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
 | `TODO-025` | Hoist the repeated write shapes of entity files (`PS-P2-03 and P4-PS-1`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
@@ -74,6 +74,12 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 | `TODO-037` | `--persist-to` and a password environment variable in `tools/create-user` (`P5-PS3`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
 | `TODO-038` | A CI job for the admin smoke (`P5-PS4`) | both | Low | PROPOSED | SPEC-002b plan audit | - |
 | `TODO-039` | Generate the `ROUTES` table of `surface.rs` from the contract (`P5-PS5`) | admin | Low | PROPOSED | SPEC-002b plan audit | - |
+| `TODO-040` | Resolve the `#[allow(clippy::result_large_err)]` in `admin/src/middleware/auth.rs` (`V2B-PS1`) | admin | Low | PROPOSED | SPEC-002b verification | - |
+| `TODO-041` | One path-key check helper for master-data routes and adapters (`V2B-PS2`) | admin | Low | PROPOSED | SPEC-002b verification | - |
+| `TODO-042` | Convention for step checkboxes inside plan task files (`V2B-PS3`) | both | Low | PROPOSED | SPEC-002b verification | - |
+| `TODO-043` | 413 coverage for PUT and for a chunked body without `Content-Length` (`V2B-PS4`) | admin | Low | PROPOSED | SPEC-002b verification | - |
+| `TODO-044` | Shorten `make test-d1` (about 21 minutes) (`V2B-PS5`) | both | Low | PROPOSED | SPEC-002b verification | - |
+| `TODO-045` | Smoke scripts stop Workers with `pkill -f`: document the port caveat (`V2B-PS6`) | both | Low | PROPOSED | SPEC-002b verification | - |
 
 ---
 
@@ -352,7 +358,7 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 - **Graduation / Promotion Criteria**:
   - The next change to the client contract or the security pipeline.
 
-### [TODO-022] Replace the `unsafe` no-op waker in `client/tests/support` (`V-PS2`)
+### [TODO-022] Replace every `unsafe` no-op waker with `Waker::noop()` (`V-PS2`)
 - **Status**: `PROPOSED`
 - **Service**: client
 - **Discovered On**: 2026-11-26
@@ -361,10 +367,11 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 - **Why Not Now?**: Test-only code, harmless, and outside the SPEC-002a acceptance criteria.
 - **Context & Problem Statement**:
   `block_on` in `client/tests/support/mod.rs` builds a `Waker` with `unsafe { Waker::from_raw(...) }`. The workspace sets `rust-version = "1.85"`, and `Waker::noop()` is stable since 1.85, so the `unsafe` block is not needed.
+  Extended 2026-11-30 (SPEC-002b verification): the same `unsafe` waker was copied into `admin/src/routes/health.rs`, `admin/src/master_data/extract.rs` (test modules) and `admin/tests/spec_002b/common.rs`, and older copies sit in `admin/src/auth/password.rs`, `admin/tests/spec_001_scenarios.rs`, `client/src/security/turnstile.rs` and `client/tests/spec_001_scenarios.rs`. `admin/tests/spec_002b_integration/surface.rs` already uses `Waker::noop()`.
 - **Proto-Spec Sketch (Suggested Approach)**:
-  - Use `Context::from_waker(Waker::noop())`, rerun `cargo test -p backend-client` and clippy.
+  - Use `Context::from_waker(Waker::noop())` in every copy (or one shared test helper), rerun `cargo test --workspace` and both clippy runs.
 - **Graduation / Promotion Criteria**:
-  - Next time `client/tests/support` is edited.
+  - Next time any of these test helpers is edited, or as one small cleanup commit.
 
 ### [TODO-023] DB-level guard against `category = 'love'` situations (`PS-P2-01`)
 - **Status**: `PROPOSED`
@@ -603,6 +610,94 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
   - Generate the table in a build step, or fold it into the conformance test of `TODO-019`.
 - **Graduation / Promotion Criteria**:
   - `TODO-019` is graduated.
+
+### [TODO-040] Resolve the `#[allow(clippy::result_large_err)]` in `admin/src/middleware/auth.rs` (`V2B-PS1`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-30
+- **Discovered By / During**: SPEC-002b verification (gb-verify)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Pre-existing since SPEC-001; not a security issue.
+- **Context & Problem Statement**:
+  `admin/src/middleware/auth.rs:23` has `#[allow(clippy::result_large_err)]`. `docs/knowledges/code-standards.md` says never `#[allow]`, with `dead_code` in two test-support modules as the only documented exception.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Box the rejection (`Result<_, Box<Response>>`) and drop the attribute, or
+  - add it to the documented exceptions with the reason.
+- **Graduation / Promotion Criteria**:
+  - Next change to `middleware/auth.rs`.
+
+### [TODO-041] One path-key check helper for master-data routes and adapters (`V2B-PS2`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-30
+- **Discovered By / During**: SPEC-002b verification (gb-verify)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: The check is duplicated, not missing; behavior is correct and tested (scenario 16).
+- **Context & Problem Statement**:
+  `master_data::extract::ensure_path_key` is used only by its own tests. The route handlers and both adapters repeat the body-key vs path-key comparison inline (`routes/categories.rs`, `memory_master_data/categories.rs`, D1 `update_category`, cards). Removing the route check alone keeps the tests green because the adapters repeat it, so no test proves each layer on its own.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Use `ensure_path_key` in every handler (or delete it and fix the doc comment in `store.rs`).
+  - Add a route-level test that fails when only the route check is removed.
+- **Graduation / Promotion Criteria**:
+  - Next taxonomy or card route change, or `TODO-025`.
+
+### [TODO-042] Convention for step checkboxes inside plan task files (`V2B-PS3`)
+- **Status**: `PROPOSED`
+- **Service**: both
+- **Discovered On**: 2026-11-30
+- **Discovered By / During**: SPEC-002b verification (gb-verify)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Process only; the overview checklists were kept.
+- **Context & Problem Statement**:
+  SPEC-002b executors ticked the task rows in each `00_OVERVIEW.md` but none of the 136 step checkboxes inside the task files. Archived plans therefore show unticked steps.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Decide: executors tick steps, or task templates drop step checkboxes and keep only the overview list.
+  - Update `.gb-sdlc/templates/task.md` and the executor preset accordingly.
+- **Graduation / Promotion Criteria**:
+  - Before the next `gb-plan`.
+
+### [TODO-043] 413 coverage for PUT and for a chunked body without `Content-Length` (`V2B-PS4`)
+- **Status**: `PROPOSED`
+- **Service**: admin
+- **Discovered On**: 2026-11-30
+- **Discovered By / During**: SPEC-002b verification (gb-verify)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: The cap is enforced for every method in middleware; only the test is narrow.
+- **Context & Problem Statement**:
+  Scenario 13 proves 413 only through `POST /v1/admin/cards` with a body that has `Content-Length`. The second cap path (buffered body, `axum::body::to_bytes` in `security.rs`) has no test for a chunked body without `Content-Length`, and no PUT case.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Add one PUT case and one chunked-body case to `foundation.rs`.
+- **Graduation / Promotion Criteria**:
+  - Next edit of `middleware/security.rs`.
+
+### [TODO-044] Shorten `make test-d1` (about 21 minutes) (`V2B-PS5`)
+- **Status**: `PROPOSED`
+- **Service**: both
+- **Discovered On**: 2026-11-30
+- **Discovered By / During**: SPEC-002b verification (gb-verify)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Correct, only slow.
+- **Context & Problem Statement**:
+  `make test-d1` took about 21 minutes on 2026-11-30 (d1_write 1078 s) because each test runs its own `wrangler d1` process with `--test-threads=1`.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Batch fixtures per module, or reuse one seeded database per module with restore between tests.
+  - Or add a CI timeout note. Related: `TODO-034`, `TODO-038`.
+- **Graduation / Promotion Criteria**:
+  - When CI time or local iteration speed becomes a problem.
+
+### [TODO-045] Smoke scripts stop Workers with `pkill -f`: document the port caveat (`V2B-PS6`)
+- **Status**: `PROPOSED`
+- **Service**: both
+- **Discovered On**: 2026-11-30
+- **Discovered By / During**: SPEC-002b verification (gb-verify)
+- **Priority**: `P3 (Low)`
+- **Why Not Now?**: Fine on the owner's own machine.
+- **Context & Problem Statement**:
+  `scripts/smoke-admin-master-data.sh` stops Workers with `pkill -f "wrangler dev --ip 127.0.0.1 --port N"`. On a machine with an unrelated `wrangler dev` on ports 8788 or 8789 it would stop that process too.
+- **Proto-Spec Sketch (Suggested Approach)**:
+  - Note the caveat in `docs/deployment.md`, or track the PIDs the script starts and kill only those.
+- **Graduation / Promotion Criteria**:
+  - Before the smoke runs on a shared machine or in CI (`TODO-038`).
 
 ---
 

@@ -1,9 +1,9 @@
 # Plan 00: Overview & Task Manifest
 
 - **Spec**: [SPEC-002b](../../specs/SPEC-002b-master-data-admin-write.md) (plan p2 of five, `SPEC-002b-p2-taxonomy-writes`)
-- **Estimate**: [SPEC-002b-ESTIMATE.md](../SPEC-002b-ESTIMATE.md) (scope: section 2 row 2; Shared Contract: section 3; owner decisions: section 5)
+- **Estimate**: [SPEC-002b-ESTIMATE.md](../SPEC-002b/SPEC-002b-ESTIMATE.md) (scope: section 2 row 2; Shared Contract: section 3; owner decisions: section 5)
 - **Created**: 2026-11-26
-- **Status**: IN_PROGRESS
+- **Status**: COMPLETED (verified 2026-11-30, see `security-audit.md`)
 
 ## 1. Objective & Architecture Impact
 Fill the taxonomy slice of the admin write API that plan p1 prepares: **12 operations** (create, replace, delete for categories, situations, suggestions and positions) with validation, database-enforced references, one audit row per change, the D10 category delete (one audit row per moved situation and suggestion), server-generated UUIDv4 suggestion ids, D1 SQL, the memory adapter, routes and tests. Scenarios owned: 15 (create path), 16, 18, 21, 22, plus the taxonomy slice of 14 (situation with an unknown category), 26 (read, PUT back unchanged) and 8, 9, 10, 13 (auth and size, repeated for the 12 routes).

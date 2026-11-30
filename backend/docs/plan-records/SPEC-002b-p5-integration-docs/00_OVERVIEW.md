@@ -1,10 +1,10 @@
 # Plan 00: Overview & Task Manifest
 
 - **Spec**: [SPEC-002b](../../specs/SPEC-002b-master-data-admin-write.md) (parent [SPEC-002](../../specs/SPEC-002-master-data-to-backend.md) §4.1 to 4.5)
-- **Estimate**: [SPEC-002b-ESTIMATE.md](../SPEC-002b-ESTIMATE.md), plan 5 of 5 (`SPEC-002b-p5-integration-docs`); siblings `SPEC-002b-p1-foundation-read`, `-p2-taxonomy-writes`, `-p3-cards-art-love`, `-p4-daily-writes`
+- **Estimate**: [SPEC-002b-ESTIMATE.md](../SPEC-002b/SPEC-002b-ESTIMATE.md), plan 5 of 5 (`SPEC-002b-p5-integration-docs`); siblings `SPEC-002b-p1-foundation-read`, `-p2-taxonomy-writes`, `-p3-cards-art-love`, `-p4-daily-writes`
 - **Contract**: `../docs/api/admin/openapi.yaml` v0.3.0 (authoritative for paths, methods, field names, status codes)
 - **Created**: 2026-11-27
-- **Status**: IN_PROGRESS (executes last, after p1 to p4 are merged and verified)
+- **Status**: COMPLETED (verified 2026-11-30, see `security-audit.md`)
 
 ## 1. Objective & Architecture Impact
 p5 closes SPEC-002b. It adds no endpoint and no migration. It proves that the pieces p1 to p4 built form the whole admin surface, and it documents it.

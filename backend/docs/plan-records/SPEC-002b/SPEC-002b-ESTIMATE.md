@@ -1,6 +1,6 @@
 # Plan Estimate: SPEC-002b
 
-- **Spec**: [SPEC-002b-master-data-admin-write.md](../specs/SPEC-002b-master-data-admin-write.md)
+- **Spec**: [SPEC-002b-master-data-admin-write.md](../../specs/SPEC-002b-master-data-admin-write.md)
 - **Created**: 2026-11-26
 - **Recommended planner tier**: opus/medium for p1 and p3 (shared engine, D1-only semantics, art/love-status rules); sonnet/high is enough for p2, p4 and p5 once p1's Shared Contract is fixed. The spec is `complex`, so the human may simply run all five on opus/medium (human confirms).
 

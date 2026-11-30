@@ -1,11 +1,11 @@
 ---
 id: SPEC-002b
 title: "Master Data: Admin Read and Write API"
-status: APPROVED # DRAFT | SPECTRE_REVIEW | APPROVED | IMPLEMENTING | COMPLETED
+status: COMPLETED # DRAFT | SPECTRE_REVIEW | APPROVED | IMPLEMENTING | COMPLETED
 spectre_audit: PASSED # PENDING | PASSED
 complexity: complex # inherited from SPEC-002: 36 admin operations over 10 resources, reference checks, audit logging
 created_at: "2026-11-25"
-updated_at: "2026-11-26"
+updated_at: "2026-11-30"
 parent_spec: "SPEC-002"
 sub_specs: []
 ---

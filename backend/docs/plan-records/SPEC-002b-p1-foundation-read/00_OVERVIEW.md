@@ -1,9 +1,9 @@
 # Plan 00: Overview and Task Manifest (SPEC-002b-p1-foundation-read)
 
 - **Spec**: [SPEC-002b](../../specs/SPEC-002b-master-data-admin-write.md) (amended by D15), parent [SPEC-002](../../specs/SPEC-002-master-data-to-backend.md) section 4
-- **Estimate**: [SPEC-002b-ESTIMATE.md](../SPEC-002b-ESTIMATE.md), plan row 1, Shared Contract section 3, owner decisions section 5
+- **Estimate**: [SPEC-002b-ESTIMATE.md](../SPEC-002b/SPEC-002b-ESTIMATE.md), plan row 1, Shared Contract section 3, owner decisions section 5
 - **Created**: 2026-11-27
-- **Status**: IN_PROGRESS
+- **Status**: COMPLETED (verified 2026-11-30, see `security-audit.md`)
 
 ## 1. Objective and architecture impact
 This plan builds everything the entity plans (p2 taxonomy, p3 cards/art/love statuses, p4 daily) stand on, and the four admin GETs:

@@ -2,9 +2,9 @@
 
 - **Plan**: `SPEC-002b-p3-cards-art-love` (estimate row 3)
 - **Spec**: [SPEC-002b](../../specs/SPEC-002b-master-data-admin-write.md) (amended by D15), parent [SPEC-002](../../specs/SPEC-002-master-data-to-backend.md) sections 4.1 to 4.5
-- **Estimate**: [SPEC-002b-ESTIMATE.md](../SPEC-002b-ESTIMATE.md) (Shared Contract section 3, owner decisions section 5)
+- **Estimate**: [SPEC-002b-ESTIMATE.md](../SPEC-002b/SPEC-002b-ESTIMATE.md) (Shared Contract section 3, owner decisions section 5)
 - **Created**: 2026-11-26, aligned with p1's draft tasks 03 and 04 on 2026-11-27
-- **Status**: IN_PROGRESS
+- **Status**: COMPLETED (verified 2026-11-30, see `security-audit.md`)
 
 ## 1. Objective & Architecture Impact
 Nine admin write operations on `admin`, against contract v0.3.0:

@@ -1,9 +1,9 @@
 # Plan 00: Overview & Task Manifest
 
 - **Spec**: [SPEC-002b](../../specs/SPEC-002b-master-data-admin-write.md) (amended by D15), parent [SPEC-002 section 4.1 to 4.5](../../specs/SPEC-002-master-data-to-backend.md)
-- **Plan**: `SPEC-002b-p4-daily-writes` (estimate row 4, [SPEC-002b-ESTIMATE.md](../SPEC-002b-ESTIMATE.md))
+- **Plan**: `SPEC-002b-p4-daily-writes` (estimate row 4, [SPEC-002b-ESTIMATE.md](../SPEC-002b/SPEC-002b-ESTIMATE.md))
 - **Created**: 2026-11-27
-- **Status**: IN_PROGRESS
+- **Status**: COMPLETED (verified 2026-11-30, see `security-audit.md`)
 
 ## 1. Objective & Architecture Impact
 Four admin operations: `POST /v1/admin/daily-cards`, `PUT` and `DELETE /v1/admin/daily-cards/{card_id}`, `PUT /v1/admin/daily-metadata`. They fill the daily entries of p1's `master_data` tree and both adapters.
