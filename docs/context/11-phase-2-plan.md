@@ -46,6 +46,7 @@ Order: 1 → 2 + 3 → 4 → 6 → (5, 7 in parallel with 8) → 9 → 10.
 | 2 | Draft of all 312 rows built (category `life` replaces the workshop's `health`). Texts come from the reader's daily and card texts or paraphrase her development answers; scores are drafts. Reader-only spreadsheet on the owner's machine (not in Git). 3 rows reader-confirmed (09 worked examples) |
 | 3 | Expected answers for the 40 development cases drafted in the same spreadsheet (12 verdict, 28 advice); the reader checks a sample |
 | 4 | Reference Engine A (pure, no reader data) with the 09 worked examples as test vectors, and a local evaluator. Development result with draft scores: verdict level and role both right in 9/12; 11/12 with a heavier future card (weights 0.1 / 0.2 / 0.3 / 0.4, turn 0.2 / 0.3 / 0.5), pending the reader. Optimistic: the drafts were written with these answers in view; holdout is the real test |
+| 4 (2026-12-08) | Reference engine moved into the repo: `docs/reference/engine-a/` (exact arithmetic; 1,211 synthetic test vectors for the Rust port). The evaluator and reader data stay outside |
 | 6 | Draft contracts: `docs/api/client/readings.openapi.yaml` (start, 4th card, get) and `docs/api/admin/knowledge.openapi.yaml` (releases, card scores, overrides, weights, ladders, templates, intents, reading traces). Separate files until SPEC-003, because backend tests pin the live `openapi.yaml` |
 
 
