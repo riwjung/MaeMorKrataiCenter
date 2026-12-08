@@ -1,0 +1,701 @@
+openapi: 3.1.0
+info:
+  title: MaeMorKratai Admin API — reading knowledge (DRAFT)
+  version: 0.1.0-draft
+  description: |
+    **Draft** for Phase 2 plan item 6. Kept apart from `openapi.yaml` v0.3.0, which backend
+    tests pin (`surface.rs`); it moves there (v0.4.0) when SPEC-003 is approved.
+    Data model: [10-reading-master-data](../../context/10-reading-master-data.md).
+    Rules: [09-reading-rules-v0](../../context/09-reading-rules-v0.md). Reference engine and
+    its test vectors: Engine A (Phase 2 plan item 4, kept with the private evaluation data
+    until it is ported to `backend/client`).
+
+    **Releases.** All rule data belongs to a knowledge release. Only a `draft` release can be
+    edited (409 `CONFLICT` otherwise). `submit` moves it to `in_review`; `publish` (role
+    `owner` only) makes it the one release the client API answers with and retires the
+    previous one. A published release is never edited: copy it into a new draft
+    (`based_on`). Readings store the release id, so publishing never changes a reading
+    already given. Publish is refused (409) unless every card has a score row in every
+    category with status `reader_confirmed`, every intent in use has a ladder (verdict mode)
+    and templates exist for every step.
+
+    **Same conventions as `openapi.yaml`.** Bearer token, role `admin` or higher, active
+    account; `Cache-Control: no-store`; PUT replaces the whole record and the body keys must
+    equal the path keys; unknown fields 400; plain text limits `ShortText` / `LongText`;
+    body at most 64 KiB (413); 404 unknown path, 405 with `Allow`; every write writes an
+    `audit_events` row (`knowledge.<entity>.<action>`, keys and changed field names, no text).
+
+    **Reader answers never enter these tables.** `source_ref` holds a workshop case id only
+    (10 Principles). Evaluation against development and holdout cases runs on the owner's
+    machine; only aggregate results are recorded.
+
+    **Change to the existing master data (at merge):** suggestions gain `intent`
+    (required `Key` of an intent), so the client can pick the answer mode of a reading.
+servers:
+  - url: http://127.0.0.1:8787
+    description: Local Wrangler dev
+  - url: https://maemorkratai-backend-admin-staging.maemorkratai.workers.dev
+    description: Staging (workers.dev)
+security:
+  - BearerAuth: []
+tags:
+  - name: releases
+  - name: card-data
+  - name: rules
+  - name: readings
+paths:
+  /v1/admin/knowledge/releases:
+    get:
+      tags: [releases]
+      summary: List releases, newest first
+      operationId: listReleases
+      responses:
+        "200":
+          description: Releases
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Release"
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+    post:
+      tags: [releases]
+      summary: Create a draft release, empty or copied from another release
+      operationId: createRelease
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReleaseCreate"
+      responses:
+        "201":
+          description: Draft created (all rows of `based_on` copied, status kept)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Release"
+        "400": { $ref: "./openapi.yaml#/components/responses/BadRequest" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/knowledge/releases/{release_id}:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    get:
+      tags: [releases]
+      summary: One release with completeness counts
+      operationId: getRelease
+      responses:
+        "200":
+          description: Release
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseDetail"
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+    delete:
+      tags: [releases]
+      summary: Delete a draft release and its rows (never a published or retired one)
+      operationId: deleteRelease
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/knowledge/releases/{release_id}/submit:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    post:
+      tags: [releases]
+      summary: draft → in_review (editing stops; back to draft with `reopen`)
+      operationId: submitRelease
+      responses:
+        "200": { description: Release, content: { application/json: { schema: { $ref: "#/components/schemas/Release" } } } }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/knowledge/releases/{release_id}/reopen:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    post:
+      tags: [releases]
+      summary: in_review → draft
+      operationId: reopenRelease
+      responses:
+        "200": { description: Release, content: { application/json: { schema: { $ref: "#/components/schemas/Release" } } } }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/knowledge/releases/{release_id}/publish:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    post:
+      tags: [releases]
+      summary: in_review → published (role owner); the previous published release becomes retired
+      operationId: publishRelease
+      responses:
+        "200": { description: Release, content: { application/json: { schema: { $ref: "#/components/schemas/Release" } } } }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403":
+          description: Role below owner, or inactive account
+          content: { application/json: { schema: { $ref: "../client/openapi.yaml#/components/schemas/ErrorEnvelope" } } }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409":
+          description: "`CONFLICT`: not in_review, or incomplete (the message names the first missing piece; GET the release for counts)"
+          content: { application/json: { schema: { $ref: "../client/openapi.yaml#/components/schemas/ErrorEnvelope" } } }
+  /v1/admin/knowledge/releases/{release_id}/card-scores:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+      - in: query
+        name: category
+        required: false
+        schema: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+    get:
+      tags: [card-data]
+      summary: Card score rows (Rule 1), optionally one category
+      operationId: listCardScores
+      responses:
+        "200":
+          description: Rows ordered by card order, then category order
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CardScore" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+  /v1/admin/knowledge/releases/{release_id}/card-scores:batch:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    post:
+      tags: [card-data]
+      summary: Upsert up to 26 score rows at once (loading the reader's sheet), all or nothing
+      operationId: batchUpsertCardScores
+      description: One D1 batch; one audit row per changed row. 26 rows keep a Thai body under the 64 KiB cap.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rows]
+              properties:
+                rows:
+                  type: array
+                  minItems: 1
+                  maxItems: 26
+                  items: { $ref: "#/components/schemas/CardScore" }
+      responses:
+        "200":
+          description: The stored rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CardScore" }
+        "400": { $ref: "./openapi.yaml#/components/responses/BadRequest" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+        "413": { $ref: "./openapi.yaml#/components/responses/PayloadTooLarge" }
+  /v1/admin/knowledge/releases/{release_id}/card-scores/{card_id}/{category}:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+      - $ref: "#/components/parameters/CardIdPath"
+      - $ref: "#/components/parameters/CategoryPath"
+    put:
+      tags: [card-data]
+      summary: Create or replace one score row (the reader scoring page edits here)
+      operationId: putCardScore
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CardScore" } } }
+      responses:
+        "200": { description: Stored row, content: { application/json: { schema: { $ref: "#/components/schemas/CardScore" } } } }
+        "400": { $ref: "./openapi.yaml#/components/responses/BadRequest" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/knowledge/releases/{release_id}/overrides:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    get:
+      tags: [card-data]
+      summary: Intent overrides (Rule 1)
+      operationId: listOverrides
+      responses:
+        "200":
+          description: Overrides
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/IntentOverride" } } } }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+  /v1/admin/knowledge/releases/{release_id}/overrides/{card_id}/{category}/{intent}:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+      - $ref: "#/components/parameters/CardIdPath"
+      - $ref: "#/components/parameters/CategoryPath"
+      - $ref: "#/components/parameters/IntentPath"
+    put:
+      tags: [card-data]
+      summary: Create or replace an override
+      operationId: putOverride
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/IntentOverride" } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { $ref: "#/components/schemas/IntentOverride" } } } }
+        "400": { $ref: "./openapi.yaml#/components/responses/BadRequest" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+    delete:
+      tags: [card-data]
+      summary: Remove an override (the category score applies again)
+      operationId: deleteOverride
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/knowledge/releases/{release_id}/rules:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    get:
+      tags: [rules]
+      summary: Weights, expansion-role thresholds, ladders and templates of a release in one document
+      operationId: getRules
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/RuleSet" } } } }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+  /v1/admin/knowledge/releases/{release_id}/rules/weights:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    put:
+      tags: [rules]
+      summary: Replace all position weights (Rule 2)
+      operationId: putWeights
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              items: { $ref: "#/components/schemas/PositionWeights" }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PositionWeights" } } } } }
+        "400": { $ref: "./openapi.yaml#/components/responses/BadRequest" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/knowledge/releases/{release_id}/rules/expansion-roles:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    put:
+      tags: [rules]
+      summary: Replace the expansion-role thresholds and phrasing (Rule 3)
+      operationId: putExpansionRoles
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 5
+              maxItems: 5
+              items: { $ref: "#/components/schemas/ExpansionRoleRule" }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ExpansionRoleRule" } } } } }
+        "400": { $ref: "./openapi.yaml#/components/responses/BadRequest" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/knowledge/releases/{release_id}/rules/ladders/{category}/{intent}:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+      - $ref: "#/components/parameters/CategoryPath"
+      - $ref: "#/components/parameters/IntentPath"
+    put:
+      tags: [rules]
+      summary: Replace the answer ladder of one category and intent (Rule 2)
+      operationId: putLadder
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AnswerLadder" } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { $ref: "#/components/schemas/AnswerLadder" } } } }
+        "400": { $ref: "./openapi.yaml#/components/responses/BadRequest" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+    delete:
+      tags: [rules]
+      summary: Remove a ladder
+      operationId: deleteLadder
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/knowledge/releases/{release_id}/rules/templates:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseId"
+    put:
+      tags: [rules]
+      summary: Upsert answer templates (Rule 4); a template with an empty body is removed
+      operationId: putTemplates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 60
+              items: { $ref: "#/components/schemas/AnswerTemplate" }
+      responses:
+        "200": { description: All templates of the release, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AnswerTemplate" } } } } }
+        "400": { $ref: "./openapi.yaml#/components/responses/BadRequest" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+        "413": { $ref: "./openapi.yaml#/components/responses/PayloadTooLarge" }
+  /v1/admin/knowledge/intents:
+    get:
+      tags: [rules]
+      summary: Intents (not release-scoped; keys are immutable)
+      operationId: listIntents
+      responses:
+        "200": { description: Intents, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Intent" } } } } }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+  /v1/admin/knowledge/intents/{intent}:
+    parameters:
+      - $ref: "#/components/parameters/IntentPath"
+    put:
+      tags: [rules]
+      summary: Create or replace an intent; changing polarity or mode of an intent in use is 409
+      operationId: putIntent
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Intent" } } }
+      responses:
+        "200": { description: Stored, content: { application/json: { schema: { $ref: "#/components/schemas/Intent" } } } }
+        "400": { $ref: "./openapi.yaml#/components/responses/BadRequest" }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "409": { $ref: "./openapi.yaml#/components/responses/Conflict" }
+  /v1/admin/readings:
+    get:
+      tags: [readings]
+      summary: Recent readings, newest first; `status=needs_owner` lists the reader's queue
+      operationId: listReadings
+      parameters:
+        - in: query
+          name: status
+          required: false
+          schema: { type: string, enum: [answered, needs_owner] }
+        - in: query
+          name: limit
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200": { description: Readings with traces, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ReadingTrace" } } } } }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+  /v1/admin/readings/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [readings]
+      summary: One reading with its trace (scores, weights, total, role, level, release)
+      operationId: getReadingTrace
+      responses:
+        "200": { description: Trace, content: { application/json: { schema: { $ref: "#/components/schemas/ReadingTrace" } } } }
+        "401": { $ref: "./openapi.yaml#/components/responses/Unauthorized" }
+        "403": { $ref: "./openapi.yaml#/components/responses/Forbidden" }
+        "404": { $ref: "./openapi.yaml#/components/responses/NotFound" }
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ReleaseId:
+      in: path
+      name: release_id
+      required: true
+      schema: { $ref: "#/components/schemas/ReleaseIdValue" }
+    CardIdPath:
+      in: path
+      name: card_id
+      required: true
+      schema: { $ref: "../client/openapi.yaml#/components/schemas/CardId" }
+    CategoryPath:
+      in: path
+      name: category
+      required: true
+      schema: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+    IntentPath:
+      in: path
+      name: intent
+      required: true
+      schema: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+  schemas:
+    ReleaseIdValue:
+      type: string
+      pattern: "^[a-z0-9]+(-[a-z0-9.]+)*$"
+      maxLength: 40
+      example: rules-v0.2
+    Release:
+      type: object
+      required: [id, status, notes, based_on, created_at, approved_by, approved_at]
+      properties:
+        id: { $ref: "#/components/schemas/ReleaseIdValue" }
+        status: { type: string, enum: [draft, in_review, published, retired] }
+        notes: { anyOf: [{ $ref: "./openapi.yaml#/components/schemas/LongText" }, { type: "null" }] }
+        based_on: { anyOf: [{ $ref: "#/components/schemas/ReleaseIdValue" }, { type: "null" }] }
+        created_at: { type: string, format: date-time }
+        approved_by: { anyOf: [{ type: string }, { type: "null" }], description: User id of the owner who published }
+        approved_at: { anyOf: [{ type: string, format: date-time }, { type: "null" }] }
+    ReleaseCreate:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: { $ref: "#/components/schemas/ReleaseIdValue" }
+        notes: { anyOf: [{ $ref: "./openapi.yaml#/components/schemas/LongText" }, { type: "null" }] }
+        based_on: { anyOf: [{ $ref: "#/components/schemas/ReleaseIdValue" }, { type: "null" }] }
+    ReleaseDetail:
+      allOf:
+        - $ref: "#/components/schemas/Release"
+        - type: object
+          required: [counts]
+          properties:
+            counts:
+              type: object
+              description: Completeness for publishing
+              required: [card_scores, card_scores_confirmed, card_scores_expected, overrides, ladders_missing, templates_missing]
+              properties:
+                card_scores: { type: integer }
+                card_scores_confirmed: { type: integer }
+                card_scores_expected: { type: integer, description: cards × categories, 312 today }
+                overrides: { type: integer }
+                ladders_missing:
+                  type: array
+                  description: "`category/intent` pairs used by verdict suggestions that have no ladder"
+                  items: { type: string }
+                templates_missing:
+                  type: array
+                  items: { type: string }
+    Score:
+      type: integer
+      minimum: 1
+      maximum: 10
+      description: How good the card is for the person asking in this category; 5 neutral (Rule 1)
+    RowStatus:
+      type: string
+      enum: [draft, reader_confirmed]
+    CardScore:
+      type: object
+      additionalProperties: false
+      description: On PUT, `card_id` and `category` must equal the path.
+      required: [card_id, category, score, keyword_th, meaning_th, condition_th, person_trait_th, advice_th, status, source_ref]
+      properties:
+        card_id: { $ref: "../client/openapi.yaml#/components/schemas/CardId" }
+        category: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+        score: { $ref: "#/components/schemas/Score" }
+        keyword_th: { $ref: "./openapi.yaml#/components/schemas/ShortText" }
+        meaning_th: { $ref: "./openapi.yaml#/components/schemas/LongText" }
+        condition_th: { anyOf: [{ $ref: "./openapi.yaml#/components/schemas/LongText" }, { type: "null" }], description: "Optional 'if …' that unlocks the good outcome" }
+        person_trait_th: { anyOf: [{ $ref: "./openapi.yaml#/components/schemas/ShortText" }, { type: "null" }] }
+        advice_th: { anyOf: [{ $ref: "./openapi.yaml#/components/schemas/LongText" }, { type: "null" }], description: "What the card tells the person to do (advice mode, and the `advise` role)" }
+        status: { $ref: "#/components/schemas/RowStatus" }
+        source_ref:
+          anyOf: [{ type: string, maxLength: 200 }, { type: "null" }]
+          description: Workshop case ids only (e.g. "case-01, case-02"), never answer text
+    IntentOverride:
+      type: object
+      additionalProperties: false
+      required: [card_id, category, intent, score, meaning_th, condition_th, status, source_ref]
+      properties:
+        card_id: { $ref: "../client/openapi.yaml#/components/schemas/CardId" }
+        category: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+        intent: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+        score: { $ref: "#/components/schemas/Score" }
+        meaning_th: { $ref: "./openapi.yaml#/components/schemas/LongText" }
+        condition_th: { anyOf: [{ $ref: "./openapi.yaml#/components/schemas/LongText" }, { type: "null" }] }
+        status: { $ref: "#/components/schemas/RowStatus" }
+        source_ref: { anyOf: [{ type: string, maxLength: 200 }, { type: "null" }] }
+    BasisPoints:
+      type: integer
+      minimum: 0
+      maximum: 10000
+      description: 2000 = 20 %
+    PositionWeights:
+      type: object
+      additionalProperties: false
+      description: |
+        `intent` "*" is the default. `weights` must sum to 10000; `turn_weights` (used when the
+        role is `turn_after`, level from the first three cards) must sum to 10000. 09 v0 uses
+        2000/2000/2000/4000 and equal turn weights; the development evaluation suggests a
+        heavier future card (1000/2000/3000/4000, turn 2000/3000/5000), pending the reader.
+      required: [intent, weights, turn_weights]
+      properties:
+        intent:
+          anyOf: [{ $ref: "../client/openapi.yaml#/components/schemas/Key" }, { const: "*" }]
+        weights:
+          type: object
+          additionalProperties: false
+          required: [past, present, future, expansion]
+          properties:
+            past: { $ref: "#/components/schemas/BasisPoints" }
+            present: { $ref: "#/components/schemas/BasisPoints" }
+            future: { $ref: "#/components/schemas/BasisPoints" }
+            expansion: { $ref: "#/components/schemas/BasisPoints" }
+        turn_weights:
+          type: object
+          additionalProperties: false
+          required: [past, present, future]
+          properties:
+            past: { $ref: "#/components/schemas/BasisPoints" }
+            present: { $ref: "#/components/schemas/BasisPoints" }
+            future: { $ref: "#/components/schemas/BasisPoints" }
+    ExpansionRoleRule:
+      type: object
+      additionalProperties: false
+      description: |
+        Rule 3. Order of checks is fixed: `turn_after` (expansion and future on opposite sides
+        of 5) first, then `amplify` / `cap` / `confirm` by delta (expansion minus future).
+        `advise` is set when the 4th card's row has `advice_th`; it combines with the role.
+      required: [role, min_delta, max_delta, crosses_neutral, ladder_shift, template_th]
+      properties:
+        role: { type: string, enum: [amplify, confirm, cap, turn_after, advise] }
+        min_delta: { anyOf: [{ type: integer, minimum: -9, maximum: 9 }, { type: "null" }] }
+        max_delta: { anyOf: [{ type: integer, minimum: -9, maximum: 9 }, { type: "null" }] }
+        crosses_neutral: { type: boolean }
+        ladder_shift: { type: integer, minimum: -1, maximum: 1 }
+        template_th: { $ref: "./openapi.yaml#/components/schemas/LongText" }
+    AnswerLadder:
+      type: object
+      additionalProperties: false
+      description: Levels ordered from 1, contiguous totals (×100), no gaps or overlaps; the top level has no upper bound.
+      required: [category, intent, levels]
+      properties:
+        category: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+        intent: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+        levels:
+          type: array
+          minItems: 2
+          maxItems: 9
+          items:
+            type: object
+            additionalProperties: false
+            required: [level, min_total_x100, answer_th, status]
+            properties:
+              level: { type: integer, minimum: 1, maximum: 9 }
+              min_total_x100: { type: integer, minimum: 100, maximum: 1000, description: Inclusive lower bound; 400 = 4.00 }
+              answer_th: { $ref: "./openapi.yaml#/components/schemas/LongText" }
+              status: { $ref: "#/components/schemas/RowStatus" }
+    AnswerTemplate:
+      type: object
+      additionalProperties: false
+      required: [step, category, intent, expands_position, body_th]
+      properties:
+        step: { type: string, enum: [past, present, future, expansion, verdict, advice] }
+        category: { anyOf: [{ $ref: "../client/openapi.yaml#/components/schemas/Key" }, { const: "*" }] }
+        intent: { anyOf: [{ $ref: "../client/openapi.yaml#/components/schemas/Key" }, { const: "*" }] }
+        expands_position:
+          anyOf: [{ type: string, enum: [past, present, future, expansion] }, { type: "null" }]
+          description: Advice mode only; default future
+        body_th:
+          type: string
+          maxLength: 2000
+          description: "Plain text with placeholders {card} {keyword} {meaning} {condition} {trait} {advice} {answer}; empty string removes the template"
+    Intent:
+      type: object
+      additionalProperties: false
+      required: [key, label_th, polarity, answer_mode]
+      properties:
+        key: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+        label_th: { $ref: "./openapi.yaml#/components/schemas/ShortText" }
+        polarity: { type: string, enum: [high_is_yes, high_is_no, none] }
+        answer_mode: { type: string, enum: [verdict, advice] }
+    RuleSet:
+      type: object
+      required: [release_id, weights, expansion_roles, ladders, templates]
+      properties:
+        release_id: { $ref: "#/components/schemas/ReleaseIdValue" }
+        weights: { type: array, items: { $ref: "#/components/schemas/PositionWeights" } }
+        expansion_roles: { type: array, items: { $ref: "#/components/schemas/ExpansionRoleRule" } }
+        ladders: { type: array, items: { $ref: "#/components/schemas/AnswerLadder" } }
+        templates: { type: array, items: { $ref: "#/components/schemas/AnswerTemplate" } }
+    ReadingTrace:
+      type: object
+      description: Admin view of a reading (10 `reading_sessions`, `reading_cards`, `reading_outputs`).
+      required: [id, status, stage, category, intent, mode, release_id, cards, scores, weights, total, role, advise, level, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [answered, needs_owner] }
+        stage: { type: string, enum: [baseline, done] }
+        category: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+        situation: { anyOf: [{ $ref: "../client/openapi.yaml#/components/schemas/Key" }, { type: "null" }] }
+        intent: { $ref: "../client/openapi.yaml#/components/schemas/Key" }
+        mode: { type: string, enum: [verdict, advice] }
+        suggestion_id: { type: string }
+        release_id: { $ref: "#/components/schemas/ReleaseIdValue" }
+        cards:
+          type: array
+          items:
+            type: object
+            required: [position, card_id]
+            properties:
+              position: { type: string, enum: [past, present, future, expansion] }
+              card_id: { $ref: "../client/openapi.yaml#/components/schemas/CardId" }
+        scores:
+          type: array
+          description: Score used per drawn card, same order as `cards`; null where missing (needs_owner)
+          items: { anyOf: [{ $ref: "#/components/schemas/Score" }, { type: "null" }] }
+        override_used:
+          type: array
+          description: Card ids whose intent override replaced the category score
+          items: { $ref: "../client/openapi.yaml#/components/schemas/CardId" }
+        weights: { $ref: "#/components/schemas/PositionWeights" }
+        total: { anyOf: [{ type: number }, { type: "null" }] }
+        role: { anyOf: [{ type: string, enum: [amplify, confirm, cap, turn_after] }, { type: "null" }] }
+        advise: { type: boolean }
+        level: { anyOf: [{ type: integer, minimum: 1, maximum: 9 }, { type: "null" }] }
+        missing: { type: array, items: { type: string }, description: "`card/category` pairs without data" }
+        created_at: { type: string, format: date-time }
+        expanded_at: { anyOf: [{ type: string, format: date-time }, { type: "null" }] }
+x-open-questions:
+  - A separate `contact` intent ("will they contact me again") next to `reconcile` (development case 18 reads stronger than case 17 on the same cards).
+  - Whether `direction` questions answered as outcomes (cases 13, 14) are verdict mode for some suggestions.
+  - Ladder texts per category and intent are reader content; the engine needs at least the love verdict intents before a first publish.
+  - The `choice` intent (A or B) is still open in 09.

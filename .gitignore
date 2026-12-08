@@ -4,6 +4,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+.obsidian/
 
 # Env & secrets
 .env*

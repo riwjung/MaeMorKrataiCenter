@@ -1,0 +1,306 @@
+openapi: 3.1.0
+info:
+  title: MaeMorKratai Client API — 3+1 readings (DRAFT)
+  version: 0.1.0-draft
+  description: |
+    **Draft** for Phase 2 plan item 6 ([11-phase-2-plan](../../context/11-phase-2-plan.md)).
+    Kept in its own file so the live contract (`openapi.yaml` v0.2.1, which backend tests
+    pin) does not change before the backend spec (SPEC-003) is approved. When SPEC-003
+    starts, these paths and schemas move into `openapi.yaml` as v0.3.0; the "read only,
+    every endpoint is GET" sentence there changes at that point.
+
+    A reading follows the reader's workshop flow and 09 Rule 5:
+    1. `POST /v1/readings`: the server draws 3 cards (past, present, future) and returns the
+       baseline answer. The 4th card is **not drawn yet**, so no baseline can depend on it.
+    2. `POST /v1/readings/{id}/expansion`: the server draws the 4th card from the 75 cards
+       left and returns the follow-up. The baseline is never rewritten. Repeating the call
+       returns the same result (idempotent).
+    3. `GET /v1/readings/{id}`: the current state, so a reload can resume.
+
+    **Engine A only.** Answers are built from published master data (card scores, ladders,
+    templates) by rules; no LLM. Every answer stores the knowledge release it used (trace),
+    so later edits never change a reading already given.
+
+    **Questions come from the suggestion list** (`GET /v1/reading-config` `suggestions`).
+    Each suggestion carries an intent (new field, see `docs/api/admin/knowledge.openapi.yaml`),
+    which picks the answer mode (verdict or advice) and polarity. Free-text questions need a
+    classifier or Engine B and are out of scope for this version.
+
+    **The server draws the cards** with a CSPRNG (WebCrypto), so the 4th card cannot be seen
+    or chosen early. The card-picking animation in `frontend-client` stays a presentation of
+    the server's draw.
+
+    **Anonymous.** No account and no payment yet (Phase 3). Creating a reading needs a
+    Cloudflare Turnstile token and is rate limited per IP. The reading id is a random UUIDv4;
+    anyone holding it can read that reading, so the client keeps it only in its own state.
+    No personal data is stored: the question is the suggestion text, and there is no free text.
+
+    **When the engine cannot answer** (a drawn card has no score for the category, or no
+    ladder for the intent), the status is `needs_owner` and no answer text is returned; the
+    reading appears in the admin "readings and escalations" list for the reader (09 Rule 1).
+
+    **Responses** are `Cache-Control: no-store`. Text is plain Thai text (render as text, never
+    HTML). Errors use the error envelope of `openapi.yaml`; unknown paths are 404 and a wrong
+    method on a known path is 405 with `Allow` (D12).
+servers:
+  - url: http://127.0.0.1:8788
+    description: Local Wrangler dev
+  - url: https://maemorkratai-backend-client-staging.maemorkratai.workers.dev
+    description: Staging (workers.dev)
+tags:
+  - name: readings
+paths:
+  /v1/readings:
+    post:
+      tags: [readings]
+      summary: Start a 3+1 reading (draws 3 cards, returns the baseline)
+      operationId: createReading
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Optional UUID; a retry with the same key and body returns the same reading (201 again) instead of drawing new cards.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReadingRequest"
+      responses:
+        "201":
+          description: Reading created with the baseline (or `needs_owner`)
+          headers:
+            Location:
+              schema:
+                type: string
+              description: /v1/readings/{id}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reading"
+        "400":
+          description: "`VALIDATION_FAILED` (unknown field, bad key) or `INVALID_REFERENCE` (category, situation or suggestion does not exist, or the suggestion belongs to another category)"
+          content:
+            application/json:
+              schema:
+                $ref: "./openapi.yaml#/components/schemas/ErrorEnvelope"
+        "403":
+          description: "`TURNSTILE_FAILED`: missing or invalid Turnstile token"
+          content:
+            application/json:
+              schema:
+                $ref: "./openapi.yaml#/components/schemas/ErrorEnvelope"
+        "429":
+          $ref: "./openapi.yaml#/components/responses/RateLimited"
+        "503":
+          description: "`SERVICE_UNAVAILABLE`: D1 down, or no knowledge release is published yet; nothing stored"
+          content:
+            application/json:
+              schema:
+                $ref: "./openapi.yaml#/components/schemas/ErrorEnvelope"
+  /v1/readings/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ReadingId"
+    get:
+      tags: [readings]
+      summary: Current state of a reading
+      operationId: getReading
+      responses:
+        "200":
+          description: The reading
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reading"
+        "404":
+          description: "`NOT_FOUND`: unknown id (or expired, see retention)"
+          content:
+            application/json:
+              schema:
+                $ref: "./openapi.yaml#/components/schemas/ErrorEnvelope"
+        "429":
+          $ref: "./openapi.yaml#/components/responses/RateLimited"
+  /v1/readings/{id}/expansion:
+    parameters:
+      - $ref: "#/components/parameters/ReadingId"
+    post:
+      tags: [readings]
+      summary: Draw the 4th card and return the follow-up (idempotent)
+      operationId: revealExpansion
+      description: |
+        No body. The first call draws the 4th card from the cards not yet drawn and stores
+        it; later calls return the same card and answer. The baseline parts are returned
+        unchanged.
+      responses:
+        "200":
+          description: Reading with stage `done`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reading"
+        "404":
+          description: "`NOT_FOUND`"
+          content:
+            application/json:
+              schema:
+                $ref: "./openapi.yaml#/components/schemas/ErrorEnvelope"
+        "409":
+          description: "`CONFLICT`: the baseline is `needs_owner`; the 4th card waits for the reader"
+          content:
+            application/json:
+              schema:
+                $ref: "./openapi.yaml#/components/schemas/ErrorEnvelope"
+        "429":
+          $ref: "./openapi.yaml#/components/responses/RateLimited"
+        "503":
+          description: "`SERVICE_UNAVAILABLE`; nothing stored, retry"
+          content:
+            application/json:
+              schema:
+                $ref: "./openapi.yaml#/components/schemas/ErrorEnvelope"
+components:
+  parameters:
+    ReadingId:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    CreateReadingRequest:
+      type: object
+      additionalProperties: false
+      required: [category, suggestion_id, turnstile_token]
+      properties:
+        category:
+          $ref: "./openapi.yaml#/components/schemas/Key"
+        situation:
+          description: Situation key of that category (for love, a love-status key), or null when the screen skips it
+          anyOf:
+            - $ref: "./openapi.yaml#/components/schemas/Key"
+            - type: "null"
+        suggestion_id:
+          type: string
+          maxLength: 64
+          description: A suggestion of the same category from `GET /v1/reading-config`
+        turnstile_token:
+          type: string
+          minLength: 1
+          maxLength: 2048
+    Position:
+      type: string
+      enum: [past, present, future, expansion]
+    DrawnCard:
+      type: object
+      required: [position, card_id]
+      properties:
+        position:
+          $ref: "#/components/schemas/Position"
+        card_id:
+          $ref: "./openapi.yaml#/components/schemas/CardId"
+    AnswerPart:
+      type: object
+      description: One step of the reader's answer pattern (09 Rule 4), already filled from templates.
+      required: [step, text_th]
+      properties:
+        step:
+          type: string
+          enum: [past, present, future, expansion, verdict, advice]
+        card_id:
+          description: The card this step talks about; absent for `verdict`
+          $ref: "./openapi.yaml#/components/schemas/CardId"
+        text_th:
+          type: string
+          minLength: 1
+          maxLength: 4000
+    Reading:
+      type: object
+      required: [id, status, stage, category, situation, suggestion_id, question_th, mode, knowledge_version, cards, baseline, followup, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [answered, needs_owner]
+          description: "`needs_owner`: the engine had no data for a drawn card or intent; `baseline`/`followup` parts are empty until the reader answers"
+        stage:
+          type: string
+          enum: [baseline, done]
+          description: "`baseline` until the 4th card is drawn"
+        category:
+          $ref: "./openapi.yaml#/components/schemas/Key"
+        situation:
+          anyOf:
+            - $ref: "./openapi.yaml#/components/schemas/Key"
+            - type: "null"
+        suggestion_id:
+          type: string
+        question_th:
+          type: string
+          description: The suggestion text as shown to the customer
+        mode:
+          type: string
+          enum: [verdict, advice]
+          description: From the suggestion's intent (09 Rule 6)
+        knowledge_version:
+          type: string
+          description: Id of the published knowledge release used, e.g. rules-v0.2
+          example: rules-v0.2
+        cards:
+          type: array
+          description: 3 cards at stage `baseline`, 4 at `done`; never the 4th card before it is drawn
+          minItems: 3
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/DrawnCard"
+        baseline:
+          type: array
+          description: Steps past, present, future (no 4th-card information)
+          items:
+            $ref: "#/components/schemas/AnswerPart"
+        followup:
+          description: null at stage `baseline`; at `done`, step `expansion` then `verdict` (verdict mode) or `advice` (advice mode)
+          anyOf:
+            - type: array
+              items:
+                $ref: "#/components/schemas/AnswerPart"
+            - type: "null"
+        created_at:
+          type: string
+          format: date-time
+        expanded_at:
+          anyOf:
+            - type: string
+              format: date-time
+            - type: "null"
+      example:
+        id: 7d0c2f8e-3a54-4a8e-9a55-2d3b5f0f7c11
+        status: answered
+        stage: baseline
+        category: love
+        situation: talking
+        suggestion_id: love-1
+        question_th: เขาพร้อมพัฒนาความสัมพันธ์ให้จริงจังไหม
+        mode: verdict
+        knowledge_version: rules-v0.2
+        cards:
+          - { position: past, card_id: the-fool }
+          - { position: present, card_id: seven-of-cups }
+          - { position: future, card_id: knight-of-wands }
+        baseline:
+          - { step: past, card_id: the-fool, text_th: "(ข้อความจากแม่แบบ)" }
+          - { step: present, card_id: seven-of-cups, text_th: "(ข้อความจากแม่แบบ)" }
+          - { step: future, card_id: knight-of-wands, text_th: "(ข้อความจากแม่แบบ)" }
+        followup: null
+        created_at: "2026-12-05T07:00:00Z"
+        expanded_at: null
+x-open-questions:
+  - Retention of anonymous readings (proposal 30 days, then delete) and whether a customer can delete one.
+  - Whether a reading must be paid or credited before the 4th card (Phase 3 payments).
+  - Free-text questions (classifier or Engine B) and the `choice` intent (A or B) are not covered.
+  - The answer shows no score or ladder number to the customer; the trace stays admin-only.
