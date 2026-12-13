@@ -1,7 +1,11 @@
+use crate::adapters::d1_knowledge::D1KnowledgeSql;
 use crate::adapters::d1_master_data::D1MasterData;
+use crate::adapters::d1_readings::D1Readings;
 use crate::auth::jwt::{PublicJwk, Role};
 use crate::config::{AppConfig, Environment};
 use crate::error::AppError;
+use crate::knowledge::sql_store::SqlKnowledgeStore;
+use crate::knowledge::store::{KnowledgeAdminStore, ReadingAdminStore};
 use crate::master_data::store::MasterDataStore;
 use crate::ports::{
     AppPorts, AuditEventInput, AuthRepo, Clock, JwksKeyRecord, RateLimitPort, RefreshOutcome,
@@ -91,12 +95,16 @@ impl WorkerEnvAdapter {
             refresh_token_ttl_secs,
             cookie_name,
             max_body_bytes,
+            max_upload_bytes: crate::config::MAX_UPLOAD_BYTES,
         })
     }
 
     pub fn into_ports(self) -> Result<AppPorts, AppError> {
         let config = self.load_config()?;
         let master_data: Arc<dyn MasterDataStore> = Arc::new(D1MasterData::new(self.db()?));
+        let knowledge: Arc<dyn KnowledgeAdminStore> =
+            Arc::new(SqlKnowledgeStore::new(D1KnowledgeSql::new(self.db()?)));
+        let readings: Arc<dyn ReadingAdminStore> = Arc::new(D1Readings::new(self.db()?));
         let shared = Arc::new(self);
         Ok(AppPorts {
             config,
@@ -106,6 +114,8 @@ impl WorkerEnvAdapter {
             secrets: shared.clone(),
             clock: shared,
             master_data,
+            knowledge,
+            readings,
         })
     }
 }

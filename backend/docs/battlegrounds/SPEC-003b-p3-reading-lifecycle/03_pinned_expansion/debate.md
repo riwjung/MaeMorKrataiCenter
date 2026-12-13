@@ -1,0 +1,10 @@
+# Pinned baseline reconstruction
+
+Plan [SPEC-003b p3](../../../plan-records/SPEC-003b-p3-reading-lifecycle/00_OVERVIEW.md). The Planner compared the following options while the coordinated planning agents occupied the available concurrent slots.
+
+| Option | Security | Technical debt | Implementation |
+| --- | --- | --- | --- |
+| Recalculate Engine A baseline input from the saved cards, selection and immutable snapshot, and return the saved baseline | Loading the pinned published content preserves release-local names and rows. The separately saved customer baseline remains the output authority. Proof, lifetime and delete ordering stay in the store. | Needs a pure reconstruction and a storage invariant that a saved ready stage reconstructs as ready. It uses Engine A's existing public interface. | One pinned snapshot load on the first eligible expansion. Tests can activate B after A and inspect the stored A answer. |
+| Persist Engine A's full baseline object and reconstruct from persisted internal computation fields | Could avoid recomputing completed calculations. It needs a stable schema and validation for saved Engine A internals. Tightly mixing the entire state with customer text increases accidental disclosure risk. | Requires a durable Engine A schema, validation of internal row keys and scores, and compatibility for future engine revisions. | Adds serializer, decoder, migration decisions and coverage for older encoded inputs. |
+
+Pinned reconstruction wins. It uses stable keys and the saved stage rather than introducing a second authoritative calculation representation. A ready baseline that cannot be reconstructed is a redacted integrity failure before the fourth card draw. The customer expansion preserves Engine A text order and its advice target when set. A saved `needs_owner` baseline returns directly with its three saved cards, and an expansion missing knowledge saves its one selected fourth card and D22 text. [D21](../../../decisions/D21.md) · [D22](../../../decisions/D22.md) · [D23](../../../decisions/D23.md) · [D31](../../../decisions/D31.md) · [D44](../../../decisions/D44.md)

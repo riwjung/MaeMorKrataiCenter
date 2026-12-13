@@ -1,3 +1,4 @@
+use crate::config::AppConfig;
 use crate::error::AppError;
 use crate::ports::AppPorts;
 use axum::body::Body;
@@ -83,8 +84,9 @@ pub async fn request_id_and_headers_middleware(
         }
     }
 
-    // Enforce early Content-Length cap and body byte cap before handlers run.
-    let max_bytes = ports.config.max_body_bytes;
+    // Enforce early Content-Length cap and body byte cap before handlers run. Only the
+    // release upload route gets the 2 MiB cap (D54).
+    let max_bytes = body_cap(&ports.config, &method, req.uri().path());
     if let Some(cl_val) = req.headers().get(header::CONTENT_LENGTH) {
         if let Ok(cl_str) = cl_val.to_str() {
             if let Ok(len) = cl_str.trim().parse::<usize>() {
@@ -128,6 +130,22 @@ pub async fn request_id_and_headers_middleware(
     let preserve_cache = res.headers().contains_key(header::CACHE_CONTROL);
     apply_security_headers(&mut res, &req_id, !preserve_cache);
     res
+}
+
+const RELEASE_UPLOAD_PREFIX: &str = "/v1/admin/knowledge/releases/";
+
+/// Body cap for one request: `max_upload_bytes` for `PUT /v1/admin/knowledge/releases/{id}`
+/// (exactly one non-empty path segment after `releases/`), `max_body_bytes` otherwise.
+pub fn body_cap(config: &AppConfig, method: &Method, path: &str) -> usize {
+    let is_upload = *method == Method::PUT
+        && path
+            .strip_prefix(RELEASE_UPLOAD_PREFIX)
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'));
+    if is_upload {
+        config.max_upload_bytes
+    } else {
+        config.max_body_bytes
+    }
 }
 
 fn is_state_changing(method: &Method) -> bool {
@@ -190,6 +208,57 @@ where
             Ok(Json(val)) => Ok(Self(val)),
             Err(_) => Err(AppError::bad_request("Malformed JSON payload.")
                 .into_response_with_request_id(&req_id)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::body_cap;
+    use crate::config::{AppConfig, Environment, MAX_UPLOAD_BYTES};
+    use axum::http::Method;
+
+    fn config() -> AppConfig {
+        AppConfig {
+            environment: Environment::Dev,
+            allowed_origins: vec!["https://admin.example.test".to_string()],
+            jwt_issuer: "issuer".to_string(),
+            jwt_audience: "audience".to_string(),
+            access_token_ttl_secs: 900,
+            refresh_token_ttl_secs: 604_800,
+            cookie_name: "rt".to_string(),
+            max_body_bytes: 65_536,
+            max_upload_bytes: MAX_UPLOAD_BYTES,
+        }
+    }
+
+    #[test]
+    fn upload_route_gets_the_two_mebibyte_cap() {
+        assert_eq!(MAX_UPLOAD_BYTES, 2_097_152);
+        let cfg = config();
+        assert_eq!(
+            body_cap(&cfg, &Method::PUT, "/v1/admin/knowledge/releases/r-1"),
+            2_097_152
+        );
+    }
+
+    #[test]
+    fn every_other_route_keeps_the_default_cap() {
+        let cfg = config();
+        let cases = [
+            (Method::POST, "/v1/admin/knowledge/releases/r-1"),
+            (Method::GET, "/v1/admin/knowledge/releases/r-1"),
+            (Method::DELETE, "/v1/admin/knowledge/releases/r-1"),
+            (Method::PUT, "/v1/admin/knowledge/releases"),
+            (Method::PUT, "/v1/admin/knowledge/releases/"),
+            (Method::PUT, "/v1/admin/knowledge/releases/r-1/"),
+            (Method::PUT, "/v1/admin/knowledge/releases/r-1/content"),
+            (Method::POST, "/v1/admin/knowledge/releases/r-1/submit"),
+            (Method::PUT, "/v1/admin/cards/the-fool"),
+            (Method::PUT, "/v1/admin/knowledge/releasesX/r-1"),
+        ];
+        for (method, path) in cases {
+            assert_eq!(body_cap(&cfg, &method, path), 65_536, "{method} {path}");
         }
     }
 }

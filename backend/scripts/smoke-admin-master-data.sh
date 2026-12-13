@@ -2,7 +2,8 @@
 # Local smoke test of the admin master-data API (SPEC-002b). Run it with `make smoke-admin-local`.
 # Seeds local D1 (admin/.wrangler/state), takes a snapshot of that state, creates a throwaway admin user,
 # runs the real admin Worker with `wrangler dev`, logs in, and exercises every write, error path and header
-# with curl. It then runs the client Worker on the same state and checks that the public GETs show the changes.
+# with curl, then the SPEC-003c knowledge release routes (upload cap, revisions, review states, owner-only
+# publication, audit rows). It then runs the client Worker on the same state and checks that the public GETs show the changes.
 # At the end it stops every Worker it started and restores the snapshot, so the seeded state is back.
 # Local only: it never touches staging or prod. Workers Cache is not exercised locally (D13), so the 10-minute
 # public lag of D05 is documented, not measured, here.
@@ -91,7 +92,7 @@ send() {
   local args=(-s --max-time 60 -X "$method" -D "${WORK_DIR}/h" -o "${WORK_DIR}/b" -w '%{http_code}')
   if [[ "$mode" == auth ]]; then args+=(-H "@${AUTH_HDR}"); fi
   if [[ -n "${CALL_ORIGIN:-}" ]]; then args+=(-H "Origin: ${CALL_ORIGIN}"); fi
-  if [[ -n "$body" ]]; then args+=(-H 'Content-Type: application/json' --data-binary "@${body}"); fi
+  if [[ -n "$body" ]]; then args+=(-H 'Content-Type: application/json' -H 'Expect:' --data-binary "@${body}"); fi
   curl "${args[@]}" "${ADMIN}${path}"
 }
 call() { send auth "$@"; }
@@ -544,6 +545,58 @@ check_empty "DELETE love status has an empty body"
 ok_call "GET reading-config" 200 GET /v1/admin/reading-config
 check "love statuses are the 6 seeded plus smoke_status" 7 "$(js 'b.love_statuses.length')"
 
+echo "== knowledge releases (SPEC-003c): upload cap, revisions, review states, owner-only publication"
+K=/v1/admin/knowledge/releases
+KMIN="${WORK_DIR}/k-min.json"
+printf '{"schema_version":1,"release_id":"smoke-rel"}' >"$KMIN"
+ok_call "GET releases" 200 GET "$K"
+check "releases list has an active pointer" true "$(js 'Array.isArray(b.releases) && typeof b.active.generation === "number"')"
+ok_call "PUT new draft smoke-rel" 201 PUT "$K/smoke-rel" "$KMIN"
+check "new draft state" draft "$(js 'b.state')"
+check "new draft revision" 1 "$(js 'b.revision')"
+ok_call "PUT replace smoke-rel at revision 1" 200 PUT "$K/smoke-rel?revision=1" "$KMIN"
+check "replaced draft revision" 2 "$(js 'b.revision')"
+err_call "PUT smoke-rel with a stale revision" 409 CONFLICT PUT "$K/smoke-rel?revision=1" "$KMIN"
+check "stale revision reports the current revision" 2 "$(js 'b.details.current_revision')"
+ok_call "GET smoke-rel with readiness" 200 GET "$K/smoke-rel"
+check "readiness has counts and issues" true "$(js 'typeof b.readiness.unconfirmed === "number" && Array.isArray(b.readiness.issues)')"
+ok_call "GET smoke-rel content" 200 GET "$K/smoke-rel/content"
+check "content embeds the stored release" smoke-rel "$(js 'b.release.release_id')"
+KBIG="${WORK_DIR}/k-big.json"
+node -e 'const head = "{\"schema_version\":1,\"release_id\":\"smoke-big\"}"; process.stdout.write(head + " ".repeat(2097153 - head.length));' >"$KBIG"
+check "oversize upload size" 2097153 "$(wc -c <"$KBIG" | tr -d ' ')"
+# wrangler dev (workerd) may close the connection while the unread 2 MiB body is still streaming, so curl sometimes loses the 413 body or status. Retry until a whole answer arrives.
+KSTATUS=""
+for _ in 1 2 3 4 5 6 7 8; do
+  rm -f "${WORK_DIR}/b"
+  KSTATUS="$(call PUT "$K/smoke-big" "$KBIG" || true)"
+  if [[ "$KSTATUS" == 413 && -s "${WORK_DIR}/b" ]]; then break; fi
+done
+check "PUT 2,097,153-byte upload status" 413 "$KSTATUS"
+check "PUT 2,097,153-byte upload code" PAYLOAD_TOO_LARGE "$(js 'b.code')"
+check "PUT 2,097,153-byte upload Cache-Control" no-store "$(header Cache-Control)"
+err_call "GET smoke-big after the 413" 404 NOT_FOUND GET "$K/smoke-big"
+KMID="${WORK_DIR}/k-mid.json"
+node -e 'const head = "{\"schema_version\":1,\"release_id\":\"smoke-mid\"}"; process.stdout.write(head + " ".repeat(1572864 - head.length));' >"$KMID"
+ok_call "PUT 1.5 MB upload smoke-mid" 201 PUT "$K/smoke-mid" "$KMID"
+K70="${WORK_DIR}/k-70kb.json"
+node -e 'process.stdout.write("{\"revision\":2,\"pad\":\"" + "a".repeat(70 * 1024) + "\"}");' >"$K70"
+err_call "POST 70 KB submit body" 413 PAYLOAD_TOO_LARGE POST "$K/smoke-rel/submit" "$K70"
+ok_call "POST submit smoke-rel" 200 POST "$K/smoke-rel/submit" "$(mk '({ revision: 2 })')"
+check "submitted state" in_review "$(js 'b.state')"
+check "submitted revision" 3 "$(js 'b.revision')"
+err_call "POST confirmation with a 129-byte review_ref" 400 VALIDATION_FAILED POST "$K/smoke-rel/confirmations" "$(mk '({ revision: 3, review_ref: "a".repeat(129), groups: ["rules"] })')"
+err_call "POST publish as admin" 403 FORBIDDEN POST "$K/smoke-rel/publish" "$(mk '({ revision: 3, active: { release_id: null, generation: 0 } })')"
+err_call "POST rollback as admin" 403 FORBIDDEN POST "$K/smoke-rel/rollback" "$(mk '({ active: { release_id: null, generation: 0 } })')"
+err_call "DELETE in_review smoke-rel" 409 CONFLICT DELETE "$K/smoke-rel?revision=3"
+ok_call "POST reopen smoke-rel" 200 POST "$K/smoke-rel/reopen" "$(mk '({ revision: 3 })')"
+check "reopened revision" 4 "$(js 'b.revision')"
+ok_call "DELETE draft smoke-rel" 204 DELETE "$K/smoke-rel?revision=4"
+check_empty "DELETE release has an empty body"
+ok_call "DELETE draft smoke-mid" 204 DELETE "$K/smoke-mid?revision=1"
+ok_call "GET releases after the deletes" 200 GET "$K"
+check "no smoke release is left" false "$(js 'b.releases.some(r => r.release_id.startsWith("smoke-"))')"
+
 echo "== stop the admin Worker and check the audit rows in D1"
 stop_dev "$ADMIN_PID" "$ADMIN_PORT"
 ADMIN_PID=""
@@ -611,6 +664,11 @@ else
 fi
 stray="$(d1_query "SELECT COUNT(*) AS n FROM audit_events WHERE substr(event_type, 1, 12) = 'master_data.' AND created_at >= ${START_SECS} AND (actor_user_id IS NULL OR actor_user_id <> '${ACTOR_ID}')" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8"))[0].n)')"
 check "no master-data audit rows from another actor" 0 "$stray"
+
+echo "== knowledge release audit rows: one per successful write, names only"
+d1_query "SELECT event_type, target_id, metadata_json FROM audit_events WHERE actor_user_id = '${ACTOR_ID}' AND substr(event_type, 1, 18) = 'knowledge.release.' ORDER BY rowid" >"${WORK_DIR}/k-audit.json"
+check "knowledge audit actions in order" "upload,upload,upload,submit,reopen,delete,delete" "$(node -e 'const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(rows.map((r) => r.event_type.split(".")[2]).join(","));' "${WORK_DIR}/k-audit.json")"
+check "knowledge audit metadata holds no release content" false "$(node -e 'const rows = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(rows.some((r) => r.metadata_json.includes("schema_version")));' "${WORK_DIR}/k-audit.json")"
 
 echo "== client Worker on the same state: public GETs show the admin changes"
 echo "info  Workers Cache is not exercised by wrangler dev, so the changes show at once here. On staging and prod the public GETs lag by up to 10 minutes (D05)."

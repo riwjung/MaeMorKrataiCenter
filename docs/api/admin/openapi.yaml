@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MaeMorKratai Admin Backend API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Infrastructure, health, JWKS, and Day-1 authentication contract for backend-admin
     (SPEC-001). All endpoints enforce deny-by-default authorization except explicitly
@@ -36,6 +36,26 @@ info:
       `PAYLOAD_TOO_LARGE`, 503 `SERVICE_UNAVAILABLE`. Every error uses the error envelope
       and `Cache-Control: no-store`.
     - Shared schemas are referenced from `../client/openapi.yaml`.
+
+    SPEC-003c (0.4.0) adds knowledge release management (`tag: knowledge`) and the owner
+    reading trace view (`tag: readings`):
+    - List, read (with readiness), download, upload, delete-draft, submit, reopen and
+      confirm need role `admin` or `owner`; publish, rollback, the reading list and the
+      trace view need `owner` (D23, D39, D55). 401 without a token, 403 for a lower role,
+      nothing changes.
+    - Upload is the only route with a 2,097,152-byte body cap; every other route keeps
+      65,536 bytes (D54). Releases are validated whole before any write (D29).
+    - Revisions and the active release guard every change (D28, D34). Every upload,
+      delete, submit, reopen, confirmation, publish and rollback writes one
+      `knowledge.release.<action>` audit event in the same atomic batch, with the release
+      ID, resulting revision and actor, never release content (D56). Opening one reading's
+      trace writes one `knowledge.reading.trace_read` event; listing readings writes none.
+    - The error envelope may carry a plain `details` object: `{current_revision}`,
+      `{current_revision, active}`, `{state}`, `{readiness}` or `{diagnostics}`. Never release content or customer data. New 409 code
+      `RELEASE_NOT_READY` for a failed readiness check (D58). An unknown `source` release is
+      400 `VALIDATION_FAILED`; a never-published rollback target is 409 `CONFLICT`.
+    - Published releases are kept forever and no operation edits or deletes one (D55).
+      `knowledge-local` stays a local-D1 tool; staging and production use these routes.
 servers:
   - url: http://127.0.0.1:8787
     description: Local Wrangler dev
@@ -1037,6 +1057,447 @@ paths:
           $ref: "#/components/responses/Conflict"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/admin/knowledge/releases:
+    get:
+      summary: List knowledge releases and the active release
+      operationId: listKnowledgeReleases
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/admin/knowledge/releases/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseIdPath"
+    get:
+      summary: Read one release with its readiness report
+      description: The readiness report uses the same check that publication enforces (D55).
+      operationId: readKnowledgeRelease
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseView"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    put:
+      summary: Upload a complete release as a new draft or a draft revision
+      description: >
+        The body is the complete release JSON, at most 2,097,152 bytes (413 before parsing).
+        It is validated whole before any write (D29); the release ID inside must equal the
+        path ID. A new ID creates a `draft` at revision 1 (201) and must not send `revision`;
+        `source` names a release whose confirmation evidence is copied for unchanged fields
+        (D53). An existing `draft` needs `revision` equal to its current revision (200);
+        evidence of changed fields is dropped (D34). `in_review` and `published` releases
+        are rejected with 409. One `knowledge.release.upload` audit event.
+      operationId: uploadKnowledgeRelease
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: revision
+          in: query
+          required: false
+          description: Current revision of the existing draft. Forbidden for a new ID and with `source`.
+          schema:
+            $ref: "#/components/schemas/Revision"
+        - name: source
+          in: query
+          required: false
+          description: Existing release whose evidence is carried to unchanged fields. Only when creating.
+          schema:
+            $ref: "#/components/schemas/ReleaseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Complete release JSON in the SPEC-003a format (see `knowledge.openapi.yaml` for history only).
+      responses:
+        "200":
+          description: "Draft replaced (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseRef"
+        "201":
+          description: "Draft created at revision 1 (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseRef"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/KnowledgeConflict"
+        "413":
+          $ref: "#/components/responses/UploadTooLarge"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    delete:
+      summary: Delete a draft and its confirmation evidence
+      description: Only a `draft` at its current revision (D54, D56). One `knowledge.release.delete` audit event.
+      operationId: deleteKnowledgeDraft
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: revision
+          in: query
+          required: true
+          schema:
+            $ref: "#/components/schemas/Revision"
+      responses:
+        "204":
+          description: "Deleted (`Cache-Control: no-store`)"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/KnowledgeConflict"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/admin/knowledge/releases/{id}/content:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseIdPath"
+    get:
+      summary: Download the complete stored release JSON
+      operationId: downloadKnowledgeRelease
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseContent"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/admin/knowledge/releases/{id}/submit:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseIdPath"
+    post:
+      summary: Submit a draft for reader review
+      description: "`draft` to `in_review`, revision + 1 (D25). One `knowledge.release.submit` audit event."
+      operationId: submitKnowledgeRelease
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RevisionInput"
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseRef"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/KnowledgeConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/admin/knowledge/releases/{id}/reopen:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseIdPath"
+    post:
+      summary: Reopen a release under review as a draft
+      description: "`in_review` to `draft`, revision + 1 (D25). One `knowledge.release.reopen` audit event."
+      operationId: reopenKnowledgeRelease
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RevisionInput"
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReleaseRef"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/KnowledgeConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/admin/knowledge/releases/{id}/confirmations:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseIdPath"
+    post:
+      summary: Record reader confirmation for selected records or groups
+      description: >
+        Only an `in_review` release at its current revision. Records the staff actor, the
+        time, the review reference and the confirmed values for exactly the selected items,
+        as one operation (D25, D34, D53). A group is a category (`love`, `work`, `money`,
+        `life`: base rows with their texts, overrides, contexts and verdict texts) or `rules`
+        (four-card weights, turn weights, level bounds). Card display names, status labels
+        and templates are selected as records (D58). An unknown record or group records no
+        evidence. One `knowledge.release.confirm` audit event.
+      operationId: confirmKnowledgeRelease
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmInput"
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmOutput"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/KnowledgeConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/admin/knowledge/releases/{id}/publish:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseIdPath"
+    post:
+      summary: Publish a reviewed release and make it active (owner)
+      description: >
+        Owner only. The release must be `in_review` at `revision`, `active` must equal the
+        active release the owner reviewed, and the readiness check must pass. The switch is
+        atomic; on any failure the active release is unchanged and new readings keep using it
+        (D23, D28, D34). A failed readiness check is 409 `RELEASE_NOT_READY` with
+        `details.readiness`. One `knowledge.release.publish` audit event.
+      operationId: publishKnowledgeRelease
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishInput"
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActiveResponse"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OwnerOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/KnowledgeConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/admin/knowledge/releases/{id}/rollback:
+    parameters:
+      - $ref: "#/components/parameters/ReleaseIdPath"
+    post:
+      summary: Make a previously published release active again (owner)
+      description: >
+        Owner only. The path release must have been published; `active` must equal the
+        active release the owner reviewed (D28, D55). A never-published target is 409
+        `CONFLICT`. Readings already started keep their pinned release. One
+        `knowledge.release.rollback` audit event.
+      operationId: rollbackKnowledgeRelease
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RollbackInput"
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActiveResponse"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OwnerOnly"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/KnowledgeConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/admin/readings:
+    get:
+      summary: List recent customer readings (owner)
+      description: >
+        Owner only. Unexpired readings newest first, at most 50 per page. `next_cursor` is
+        present only when another page exists; pass it back unchanged with the same
+        `needs_owner` value. A cursor reveals nothing beyond the listed fields; a malformed,
+        tampered or foreign cursor is 400 `VALIDATION_FAILED` (D55). Listing writes no audit
+        event (D54).
+      operationId: listReadings
+      tags: [readings]
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: needs_owner
+          in: query
+          required: false
+          description: "`true` lists only readings with a stage that ended in `needs_owner`."
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{86}$"
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadingList"
+        "400":
+          $ref: "#/components/responses/KnowledgeBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OwnerOnly"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/admin/readings/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{22}$"
+    get:
+      summary: Open one reading's calculation trace (owner, audited)
+      description: >
+        Owner only. Returns the release ID, selection, cards, stage results and the stored
+        trace of each stage (D39). Writes one `knowledge.reading.trace_read` audit event
+        (actor, time, reading ID; no trace content) in the same atomic batch; the trace is
+        returned only if that event committed (D54). A reading that never existed, expired or
+        was deleted is the same 404 (D56). Never returns the session credential, verifier,
+        intake ID or a typed question.
+      operationId: readReadingTrace
+      tags: [readings]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "OK (`Cache-Control: no-store`)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadingTrace"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OwnerOnly"
+        "404":
+          $ref: "#/components/responses/ReadingNotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 components:
   responses:
     BadRequest:
@@ -1088,6 +1549,55 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
+    KnowledgeBadRequest:
+      description: >
+        Nothing changed. Code `VALIDATION_FAILED`: malformed path ID, query or body; an
+        invalid release (`details.diagnostics` lists `{code, record, field}` per problem,
+        never values); a body release ID that differs from the path; `revision` together
+        with `source`; an unknown `source` release; an empty, control-character or over
+        128-byte `review_ref`; an empty, unknown or duplicated confirmation selection; a
+        malformed query string; a malformed reading-list cursor.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    KnowledgeConflict:
+      description: >
+        Nothing changed. Code `CONFLICT`: stale revision (`details.current_revision`), stale
+        active release (`details.active` with `details.current_revision`), wrong state (`details.state`), a never-published
+        rollback target, or an unconfirmable selection. Code `RELEASE_NOT_READY`: the
+        readiness check failed (`details.readiness`), the active release is unchanged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    UploadTooLarge:
+      description: Upload body exceeds 2,097,152 bytes; code `PAYLOAD_TOO_LARGE`, rejected before parsing; nothing changed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    OwnerOnly:
+      description: Role below `owner` or inactive account; code `FORBIDDEN`; nothing changed and nothing audited
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ReadingNotFound:
+      description: >
+        Code `NOT_FOUND`, message `Reading not found.`: the same body for a reading that never
+        existed, has expired, was deleted by the customer, or a malformed ID. No audit event.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+  parameters:
+    ReleaseIdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/ReleaseId"
   securitySchemes:
     BearerAuth:
       type: http
@@ -1196,6 +1706,25 @@ components:
           type: string
         message:
           type: string
+        details:
+          type: object
+          description: >
+            Optional typed detail (0.4.0), a plain object, omitted when empty. Shapes in use:
+            `{current_revision}`, `{current_revision, active}`, `{state}`, `{readiness}` and
+            `{diagnostics}`. Never release content or customer data.
+          properties:
+            current_revision:
+              type: integer
+            active:
+              $ref: "#/components/schemas/Active"
+            state:
+              $ref: "#/components/schemas/ReleaseState"
+            readiness:
+              $ref: "#/components/schemas/Readiness"
+            diagnostics:
+              type: array
+              items:
+                $ref: "#/components/schemas/Diagnostic"
     SortOrder:
       type: integer
       minimum: 0
@@ -1535,3 +2064,346 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LoveStatusWrite"
+    ReleaseId:
+      type: string
+      pattern: "^[a-z0-9_-]{1,64}$"
+    Revision:
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
+    ReleaseState:
+      type: string
+      enum: [draft, in_review, published]
+    Active:
+      type: object
+      required: [release_id, generation]
+      additionalProperties: false
+      properties:
+        release_id:
+          oneOf:
+            - $ref: "#/components/schemas/ReleaseId"
+            - type: "null"
+        generation:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: Zero exactly when `release_id` is null.
+    ReleaseSummary:
+      type: object
+      required: [release_id, state, revision, payload_bytes, digest]
+      properties:
+        release_id:
+          $ref: "#/components/schemas/ReleaseId"
+        state:
+          $ref: "#/components/schemas/ReleaseState"
+        revision:
+          $ref: "#/components/schemas/Revision"
+        payload_bytes:
+          type: integer
+        digest:
+          type: string
+          description: SHA-256 of the stored release bytes, hex.
+    ReleaseList:
+      type: object
+      required: [releases, active]
+      properties:
+        releases:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReleaseSummary"
+        active:
+          $ref: "#/components/schemas/Active"
+    Readiness:
+      type: object
+      required: [complete, missing, unconfirmed, issues]
+      properties:
+        complete:
+          type: integer
+        missing:
+          type: integer
+        unconfirmed:
+          type: integer
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/Diagnostic"
+    Diagnostic:
+      type: object
+      required: [code, record, field]
+      properties:
+        code:
+          type: string
+          enum: [invalid_value, duplicate_key, invalid_reference, missing, unconfirmed]
+        record:
+          type: string
+          description: Schema path such as `base_rows/the-fool/work` or `input/base_rows/0/score`; never a value.
+        field:
+          type: string
+    ReleaseView:
+      type: object
+      required: [release_id, state, revision, readiness]
+      properties:
+        release_id:
+          $ref: "#/components/schemas/ReleaseId"
+        state:
+          $ref: "#/components/schemas/ReleaseState"
+        revision:
+          $ref: "#/components/schemas/Revision"
+        readiness:
+          $ref: "#/components/schemas/Readiness"
+    ReleaseContent:
+      type: object
+      required: [release_id, state, revision, release]
+      properties:
+        release_id:
+          $ref: "#/components/schemas/ReleaseId"
+        state:
+          $ref: "#/components/schemas/ReleaseState"
+        revision:
+          $ref: "#/components/schemas/Revision"
+        release:
+          type: object
+          description: The complete stored release JSON.
+    ReleaseRef:
+      type: object
+      required: [release_id, state, revision]
+      properties:
+        release_id:
+          $ref: "#/components/schemas/ReleaseId"
+        state:
+          $ref: "#/components/schemas/ReleaseState"
+        revision:
+          $ref: "#/components/schemas/Revision"
+    RevisionInput:
+      type: object
+      required: [revision]
+      additionalProperties: false
+      properties:
+        revision:
+          $ref: "#/components/schemas/Revision"
+    ConfirmInput:
+      type: object
+      required: [revision, review_ref]
+      additionalProperties: false
+      description: At least one of `records` and `groups` is non-empty.
+      properties:
+        revision:
+          $ref: "#/components/schemas/Revision"
+        review_ref:
+          type: string
+          minLength: 1
+          description: Short label, at most 128 bytes, no control characters. No reader answers or audio (D25).
+        records:
+          type: array
+          items:
+            type: string
+        groups:
+          type: array
+          items:
+            type: string
+            enum: [love, work, money, life, rules]
+    ConfirmOutput:
+      type: object
+      required: [release_id, revision, confirmed]
+      properties:
+        release_id:
+          $ref: "#/components/schemas/ReleaseId"
+        revision:
+          $ref: "#/components/schemas/Revision"
+        confirmed:
+          type: integer
+          minimum: 0
+    PublishInput:
+      type: object
+      required: [revision, active]
+      additionalProperties: false
+      properties:
+        revision:
+          $ref: "#/components/schemas/Revision"
+        active:
+          $ref: "#/components/schemas/Active"
+    RollbackInput:
+      type: object
+      required: [active]
+      additionalProperties: false
+      properties:
+        active:
+          $ref: "#/components/schemas/Active"
+    ActiveResponse:
+      type: object
+      required: [active]
+      properties:
+        active:
+          $ref: "#/components/schemas/Active"
+    Intent:
+      type: string
+      enum: [direction, clarify, commitment, breakup, reconcile, contact, feelings, outcome]
+    ReadingSummary:
+      type: object
+      required:
+        [reading_id, started_at, release_id, category, question_type, fourth_card_drawn, needs_owner]
+      additionalProperties: false
+      properties:
+        reading_id:
+          type: string
+        started_at:
+          type: integer
+          description: Unix seconds.
+        release_id:
+          $ref: "#/components/schemas/ReleaseId"
+        category:
+          type: string
+          enum: [love, work, money, life]
+        question_type:
+          $ref: "#/components/schemas/Intent"
+        fourth_card_drawn:
+          type: boolean
+        needs_owner:
+          type: boolean
+    ReadingList:
+      type: object
+      required: [readings]
+      properties:
+        readings:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ReadingSummary"
+        next_cursor:
+          type: string
+          description: Opaque; present only when another page exists.
+    ReadingCard:
+      type: object
+      required: [card_key, position, display_name]
+      properties:
+        card_key:
+          type: string
+        position:
+          type: string
+          enum: [past, present, future, expansion]
+        display_name:
+          type: string
+    StageResult:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [ready, needs_owner]
+        blocks:
+          type: array
+          items:
+            type: string
+    StageTrace:
+      type: object
+      required: [stage, result, trace]
+      properties:
+        stage:
+          type: integer
+          enum: [1, 2]
+        result:
+          $ref: "#/components/schemas/StageResult"
+        advice_target:
+          type: string
+          enum: [past, present, future]
+        trace:
+          type: object
+          required: [scores, row_keys, role, weights, verdict, diagnostics]
+          additionalProperties: false
+          description: The stored Engine A trace.
+          properties:
+            scores:
+              type: array
+              items:
+                type: integer
+                minimum: 1
+                maximum: 10
+            row_keys:
+              type: array
+              items:
+                type: string
+            role:
+              oneOf:
+                - type: string
+                  enum: [amplify, cap, confirm, turn_after]
+                - type: "null"
+            weights:
+              oneOf:
+                - type: object
+                  required: [numerators, denominator]
+                  properties:
+                    numerators:
+                      type: array
+                      items:
+                        type: integer
+                        minimum: 0
+                    denominator:
+                      type: integer
+                      minimum: 0
+                - type: "null"
+            verdict:
+              oneOf:
+                - type: object
+                  required:
+                    [total_numerator, total_denominator, rounded_hundredths, level, level_before_turn]
+                  properties:
+                    total_numerator:
+                      type: integer
+                    total_denominator:
+                      type: integer
+                      minimum: 0
+                    rounded_hundredths:
+                      type: integer
+                      minimum: 0
+                    level:
+                      type: integer
+                      minimum: 1
+                      maximum: 4
+                    level_before_turn:
+                      oneOf:
+                        - type: integer
+                          minimum: 1
+                          maximum: 4
+                        - type: "null"
+                - type: "null"
+            diagnostics:
+              type: array
+              items:
+                type: object
+                required: [record, field]
+                properties:
+                  record:
+                    type: string
+                  field:
+                    type: string
+    ReadingTrace:
+      type: object
+      required: [reading_id, release_id, selection, cards, stages]
+      properties:
+        reading_id:
+          type: string
+        release_id:
+          $ref: "#/components/schemas/ReleaseId"
+        selection:
+          type: object
+          required: [category, question_type, relationship_status]
+          properties:
+            category:
+              type: string
+              enum: [love, work, money, life]
+            question_type:
+              $ref: "#/components/schemas/Intent"
+            relationship_status:
+              type: [string, "null"]
+        cards:
+          type: array
+          minItems: 3
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/ReadingCard"
+        stages:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            $ref: "#/components/schemas/StageTrace"

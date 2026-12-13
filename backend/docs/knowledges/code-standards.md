@@ -11,7 +11,7 @@ The command set. All of these block the build in CI:
 
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
-- `cargo clippy --workspace --exclude create-user --exclude seed-build --exclude d1-local --target wasm32-unknown-unknown --locked -- -D warnings`
+- `cargo clippy --workspace --exclude create-user --exclude seed-build --exclude d1-local --exclude knowledge-local --target wasm32-unknown-unknown --locked -- -D warnings`
 - `make check`
 - `cargo test --workspace --locked`
 
@@ -29,7 +29,7 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 - Layout: unit tests sit next to the code, integration tests in `<crate>/tests/`. The D1 tests of `seed-build` are in `tools/seed-build/tests/d1/`.
 
 ## 3. Conventions
-- Host-only tools live in `tools/<name>` and are excluded from the wasm32 commands (`create-user`, `seed-build`, `d1-local`).
+- Host-only tools live in `tools/<name>` and are excluded from the wasm32 commands (`create-user`, `seed-build`, `d1-local`, `knowledge-local`).
 - CLI arguments use the `--key=value` form, as in `create-user` and `seed-build`.
 - Tool errors are `Result<_, String>` printed with the tool name, followed by exit code 1.
 - Never use `#[allow]` or other lint suppression in production code, and never to get past a new lint. A lint is fixed in the code. The one documented exception is a module-level `#![allow(dead_code)]` with a reason comment in test-support modules that several test binaries of one crate share (`client/tests/support/`, `client/tests/seed_support/`, plan p2).
@@ -53,6 +53,13 @@ export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 
 - 2026-11-27 SPEC-002b-p3-cards-art-love: A rule that no constraint enforces goes into the WHERE of the main statement (INSERT ... SELECT ... WHERE, UPDATE ... WHERE), never into a separate check statement. When the batch is not applied, the store reads the facts and runs the same pure check as before the write; a not-applied write that no rule explains is 503. Each such WHERE has an applied and a not-applied test on local D1 (enforced by: admin/tests/d1_write/cards.rs).
 - 2026-11-27 SPEC-002b-p3-cards-art-love: Store rules shared by the D1 and memory adapters live in one pure module (master_data::card_rules), called by both (enforced by: review only).
 - 2026-11-27 SPEC-002b-p3-cards-art-love: Route handler code added to a route file owned by another plan goes in a private writes module at the end of that file, so its use lines cannot collide (enforced by: review only).
+- 2026-12-12 SPEC-003c-p1-release-store-core: Release-store rules shared by the admin Worker and `knowledge-local` live in the pure crate `knowledge-store/` (no `worker`, `axum` or `libc`). Adapters execute its `Stmt` batches and never write their own release SQL (enforced by: review only).
+- 2026-12-12 SPEC-003c-p1-release-store-core: A release write batch is guard, changes, guard clear, audit. The guard is an `INSERT INTO knowledge_write_guard` whose `passed` value is the predicate, so a false predicate aborts the whole batch (enforced by: `knowledge-store/tests/*`, p3 real-D1 tests).
+- 2026-12-12 SPEC-003c-p1-release-store-core: Bulk evidence rows use one `json_each` upsert per at most 1,000 rows with all 32-byte digests in one blob parameter cut by `substr`; the JSON and the blob are built from the same slice (enforced by: `knowledge-store/tests/upload.rs`).
+- 2026-12-12 SPEC-003c-p1-release-store-core: Digests in SQL predicates compare as `hex(column) = ?` with upper-case text, so guards do not depend on blob binding (enforced by: review only).
+- 2026-12-12 SPEC-003c-p4-admin-release-routes: A port with typed domain failures returns its own error enum (`KnowledgeError { Store, Infra }`); one exhaustive `From` impl without a wildcard arm turns it into `AppError`, so a new store variant fails the build until it has a status, code and allow-listed `details` (enforced by: the compiler, `knowledge::http_error` tests).
+- 2026-12-12 SPEC-003c-p4-admin-release-routes: A route that needs a larger body cap is matched in `middleware::security::body_cap` by method and exact path shape; every other route keeps `max_body_bytes` (enforced by: `security.rs` unit tests, `spec_003c_releases` surface tests).
+- 2026-12-12 SPEC-003c-p4-admin-release-routes: Query parameters are parsed with `Query::try_from_uri` into `deny_unknown_fields` structs inside the handler, so a bad query is the admin envelope's 400 `VALIDATION_FAILED`, never axum's plain-text rejection (enforced by: `knowledge::dto` tests).
 
 ## Patterns from SPEC-002a (client read path)
 
@@ -90,3 +97,62 @@ No new lint rule: clippy has no rule for these patterns.
 - `cargo fmt` can need two passes before `cargo fmt --all --check` is clean (enforced by: CI).
 
 No new lint rule: clippy has no rule for these patterns.
+
+## Patterns from SPEC-003a p1 (reading release data)
+
+- Validate release JSON against the closed typed format before storage. Diagnostics carry schema member paths and array indices. They exclude malformed values, raw unknown member names and file content.
+- Use reduced integer fractions in release configuration. Keep record ordering and optional normalization stable when comparing imports or hashing reviewed fields.
+- Test synthetic releases in the pure crate on the host. Release import and readiness use the same snapshot type across local and wasm32 callers.
+
+The import, grammar, evidence and readiness tests enforce these patterns.
+
+## Engine A local D1 checks
+
+Run `make test-d1-knowledge` for import, review, activation and preview against isolated local D1. CI runs that target through `make test-d1` after `npm ci` in `backend/admin`. Encode release-derived control characters at the CLI output boundary. Keep the pure Engine A crate in host and wasm32 checks. The `knowledge-local` CLI is a host-only workspace member and is excluded from wasm32 check and clippy commands.
+
+## Patterns from SPEC-003b p1 (customer reading persistence)
+
+- Authoritative D1 checks use a fresh primary session. Put authorization, deadline and version preconditions in the mutation statement and test data changed after an earlier read.
+- Prove protected session verifiers with constant-time comparison. Keep raw bearer values out of generic serialization and formatting. The separate response extraction path belongs to the intake grant.
+- Use exact JSON record encodings for bound D1 statements. Snapshot content and policy material need bounded content validation in the store before customer use.
+- Run the full `d1_readings_store` binary on local D1 to check migration preservation, guarded writes, injected write rollback, expiry and both commit orders. The host transport executes the same statement text as the Worker.
+
+The crate tests and review enforce these patterns. Rustfmt and Clippy apply the existing rules.
+
+## Patterns from SPEC-003b p2
+
+- Keep model response parsing independent across safety fields. Run safety decisions before choosing a recommendation. Store no question or model payload in the intake, rate limit or reservation records.
+- Use the database clock and a conditional writer statement for strict admission. Exercise the production SQL with the test crate and local Wrangler. Keep failed, timed-out and unaccounted calls reserved and settle a verified charge only by its reservation ID.
+- Keep owner policy review data outside the repository. Use the feature-specific host-only `reading-policy-local` command in the client crate to avoid another dependency graph. Its wasm binary stub has no filesystem or cloud access. Use exact reviewed file digests and expected activation generations, and report redacted errors.
+
+- 2026-12-11 SPEC-003b-p3-reading-lifecycle: Project Engine A customer text into saved reading stages and calculation evidence into the store's private trace type. Use the pinned snapshot and saved card keys to reconstruct expansion input. Preserve stored baseline text in the customer result. The separate record types enforce the projection boundary.
+
+## Patterns from SPEC-003b p5
+
+Collect operational outcomes at the boundary that can distinguish them. Emit fixed event variants with the server-owned reading request ID. Keep questions, credentials, user or reading identifiers, IPs, request paths, provider results and raw error text outside application events. Verify the saved-reading envelope after framework path decoding. Validate secret-bearing transport destinations before building or sending the request and refuse redirects.
+
+## Patterns from SPEC-003c p2 (knowledge-local re-point)
+
+- Host tools that write release data call the `backend-knowledge-store` planners. Do not write release SQL by hand in a tool; render the shared batch with `Stmt::to_literal_sql()` and run it as one script.
+- Keep caller-specific pre-checks (provenance from the caller, local paths) in the tool, before planning, and keep their order stable. Diagnose a failed batch by re-reading the header, not by parsing database errors.
+- Local stores that run shared write batches apply `0001_init_auth.sql` so the audit insert succeeds. Do not filter statements out of a shared batch.
+
+The `knowledge-local` CLI parity, audit and bridge tests enforce these patterns. No new lint rule: clippy has no rule for them.
+
+## Patterns from SPEC-003c p3 (admin release store)
+
+- Put D1 behind a small batch port (`KnowledgeSql`) and keep orchestration generic, so real-D1 tests run the production code through a host implementation.
+- Bind blobs as `js_sys::Uint8Array`; never bind integers above 2^53 - 1.
+- A guarded batch that fails its guard is re-read and re-planned, a bounded number of times, then returns 409.
+- Host real-D1 harnesses render statements with `to_literal_sql` into one file and run them with `exec_file`; a race hook runs SQL between the read and the guarded batch.
+- Port errors are domain-typed (`KnowledgeError`); HTTP mapping lives in the routes.
+
+The `d1_knowledge` suite and the memory/SQL parity test enforce these patterns.
+
+## Patterns from SPEC-003c p5 (owner reading trace)
+
+- 2026-12-12 SPEC-003c-p5-owner-trace-contract: A read that must be audited puts its audit insert first in the same D1 batch, guarded by the existence check, and anchors every read statement after it on that audit row; a failed audit returns no rows (enforced by: `admin/tests/d1_readings.rs`).
+- 2026-12-12 SPEC-003c-p5-owner-trace-contract: Not found, expired, deleted and malformed IDs share one `404` body and write no audit event, so a response never tells them apart (enforced by: `scenario_36_*` tests).
+- 2026-12-12 SPEC-003c-p5-owner-trace-contract: Opaque cursors are HMAC-tagged, bound to their filter, checked in constant time before decoding, and every failure is the same `400` (enforced by: `knowledge::cursor` tests).
+- 2026-12-12 SPEC-003c-p5-owner-trace-contract: SQL that reads stored JSON guards `json_extract` with `json_valid` so one malformed row cannot fail a list (enforced by: `scenario_31_needs_owner_filter_on_d1_survives_long_and_malformed_parts`).
+- 2026-12-12 SPEC-003c-p5-owner-trace-contract: Record types read by both Workers live in `engine-a` (wasm-safe, no `worker` dependency) and the client re-exports them, so stored JSON has one definition (enforced by: `engine-a/tests/reading_records.rs`, the SPEC-003b client tests).

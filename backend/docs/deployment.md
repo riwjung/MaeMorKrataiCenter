@@ -26,7 +26,7 @@ Run every backend command through `make` from `backend/`. There are no standalon
 | Create first owner | `make create-user EMAIL=... ROLE=owner ENV=staging` |
 | Load master data (seed) | `make seed-staging` / `make seed-prod` (`make seed-local` for dev; `make seed-build` to only build) |
 | Verify code | `make check`, `make test` |
-| D1-level SQL tests | `make test-d1` (needs Node.js and `npx wrangler`) |
+| D1-level SQL tests | `make test-d1` (needs Node.js and `npm ci` in `backend/admin`) |
 | Client SQL on real local D1 | make test-d1-read (also run by make test-d1) |
 | Local Worker smoke test | make smoke-local (migrates and seeds admin/.wrangler/state, runs client with wrangler dev, curls the GETs) |
 | Admin SQL on real local D1 | `make test-d1-write` (also run by `make test-d1`) |
@@ -61,7 +61,7 @@ Rules: `ENV` is `dev`, `staging` or `prod`; `SERVICE` is `admin` or `client`. If
 ## GitHub Actions
 
 - `.github/workflows/backend-ci.yml` (PRs and `main`, path-filtered to `backend/`): wasm `cargo check`, `cargo test`, `cargo fmt --check` and clippy with `-D warnings` on host (all targets) and wasm32. All steps block the build since 2026-11-24. CI uses the latest stable Rust, so a new clippy release can add lints; fix them in a small PR when that happens.
-- Job `d1-tests` in `backend-ci.yml`: a separate job that runs `make test-d1` on local D1 only. It uses Node 22, a pinned `wrangler@4.168.0`, and no secrets. The owner should mark it as a required check.
+- Job `d1-tests` in `backend-ci.yml`: a separate job that runs `make test-d1` on local D1 only. It uses Node 22, the `admin/package-lock.json` Wrangler installation via `npm ci`, and no secrets. The owner should mark it as a required check.
 - `.github/workflows/backend-deploy.yml`: **manual** (`workflow_dispatch`) with an environment choice. Applies migrations, then deploys admin, then client.
   - Repo secrets required: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
   - Token scopes: Workers Scripts (edit), D1 (edit), Workers R2 Storage (edit), Account Settings (read).
@@ -72,7 +72,7 @@ Rules: `ENV` is `dev`, `staging` or `prod`; `SERVICE` is `admin` or `client`. If
 
 ### Local checks
 
-- `make test-d1-read` runs `client/tests/d1_master_data_sql.rs`: the Worker's own SQL constants and parse code on a real local D1. It uses an isolated state in `target/tmp/d1/client_master_data_sql` through the `d1-local` crate, and builds the seed first (`make seed-build`). `make test-d1` runs it as a prerequisite. Needs Node.js (`npx wrangler`).
+- `make test-d1-read` runs `client/tests/d1_master_data_sql.rs`: the Worker's own SQL constants and parse code on a real local D1. It uses an isolated state in `target/tmp/d1/client_master_data_sql` through the `d1-local` crate, and builds the seed first (`make seed-build`). `make test-d1` runs it as a prerequisite. Install the local toolchain with `npm ci` in `backend/admin`.
 - `make smoke-local` runs `scripts/smoke-master-data.sh`. It applies `make migrate-local` and `make seed-local` to the developer state `admin/.wrangler/state`, starts the client Worker with `wrangler dev --persist-to ../admin/.wrangler/state`, and checks status codes, headers, counts and types with curl. Needs Node.js, `worker-build` (see the prerequisite above) and the p1 seed targets. The first build can take minutes. It never touches staging or prod and does not exercise Workers Cache.
 
 ### Staging verification (owner)
@@ -136,3 +136,29 @@ These steps change cloud state and have not been run. Do not run them without th
    Expected: `201`, then the position shows within about 10 minutes, then `204`, then it is gone within about 10 minutes. Record the two measured delays in `HANDOFF.md`. If a delay is clearly longer than 10 minutes, report it as a D05 finding.
 5. `curl -s -D - -o /dev/null -X DELETE -H "Authorization: Bearer $TOKEN" $S/v1/admin/reading-config` returns `405` with an `allow` header. `curl -s -D - -o /dev/null -X POST $S/v1/admin/nope` returns `404`.
 6. `unset TOKEN`.
+
+## Knowledge release admin: upload measurement gate
+
+The admin Worker accepts release uploads up to 2,097,152 bytes on `PUT /v1/admin/knowledge/releases/{id}` (D54). The whole release is parsed and validated before one D1 batch writes the header, chunks, evidence and audit row.
+
+Do not upload real release data to staging or production until both of these have been measured on the target environment with a representative 2 MB synthetic release:
+- the Worker CPU time of the upload request, validation included;
+- the D1 write duration of the upload batch.
+
+If the measured CPU time exceeds the Workers Free per-request CPU limit, the owner decides whether to move the admin Worker to Workers Paid before any real upload (D53). Record the two measurements and the decision in `HANDOFF.md`. The measurement run changes cloud state and needs the owner's approval; it is not part of SPEC-003c. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [D1 limits](https://developers.cloudflare.com/d1/platform/limits/)
+
+Local checks: `make test-d1-knowledge-admin` (release store on local D1) and `make test-d1-readings-admin` (owner reading list and trace on local D1). Both run under `make test-d1`.
+
+`KEY_ENCRYPTION_KEY` also keys the owner reading-list cursor. Rotating it invalidates outstanding cursors and nothing else in this feature.
+
+### Customer 3+1 reading prerequisites
+
+Provision `READING_LIMITER_KEY` as a private 32-byte random secret encoded in hex for the target environment. Use a stable key throughout the active 600-second request window. Before rotating it, pause intake for the full window. Set a real Turnstile secret before customer intake. The local smoke suite uses synthetic configuration and isolated state.
+
+Apply the reading migrations before enabling customer entry. Confirm the applicable published release, approved safety policy and catalog, support resources and rollout mode. Typed activation additionally requires owner-reviewed Thai verification and applicable provider billing evidence. Review resource headroom with representative release data. The cron configuration runs every five minutes. Access still closes at expiry. The scheduler processes the two streams independently and emits aggregate `drained`, `saturated` or `failed` results with pass and removal counts. A single saturated tick can mean the last batch was full. Repeated saturation means the operator should check database headroom and cleanup lag. A failing reading pass leaves the clearance stream eligible for work and retries expired rows on the next tick. The production Turnstile destination must exactly match the official Siteverify endpoint. The transport refuses redirects. [Siteverify documentation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
+
+Each tick can issue at most 16 D1 batches and 32 SQL statements across both streams. Each stream checks a soft 10-second elapsed budget between batches. The two streams therefore have up to 20 seconds of combined budget plus any in-flight batch time. The Worker CPU limit applies separately. The batch sizes allow at most 200 readings and 800 clearances per tick, giving arithmetic ceilings of 2,400 readings and 9,600 clearances per hour. D1 counts each batch as one query toward the Free limit of 50 per invocation. [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) · [Workers CPU limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time)
+
+The local fixture supplies one hour of 500 expirations per stream, a seeded backlog, an interrupted pass and overlapping scheduled requests. It demonstrates catch-up and committed counts for that workload. At 500 expanded readings per hour for 24 hours, a representative path performs at least 180,000 table-row mutations across clearance, admission, session, parts and traces before indexes or shared traffic. D1 Free includes 100,000 written rows per account per day. Before launch, measure Worker CPU, D1 batch duration and bytes, daily rows read and written, and backlog age using representative stage sizes and concurrent D1 traffic on the intended allocation. [D1 row accounting](https://developers.cloudflare.com/d1/platform/pricing/)
+
+Customer error envelopes remain independent of the private bounded outcome codes. The application records only the trusted request ID and fixed operation/outcome names for HTTP events. Scheduled events carry only fixed codes and aggregate counters. Owner authorization controls live inference, Cloud targets and rollout. [API guide](knowledges/features/customer-reading-api.md) · [SPEC-003b](specs/SPEC-003b-customer-reading-api.md)

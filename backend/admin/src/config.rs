@@ -30,6 +30,10 @@ impl Environment {
     }
 }
 
+/// Body cap of `PUT /v1/admin/knowledge/releases/{id}` (D54): 2 MiB. Every other route
+/// keeps `AppConfig::max_body_bytes`.
+pub const MAX_UPLOAD_BYTES: usize = 2_097_152;
+
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub environment: Environment,
@@ -40,6 +44,8 @@ pub struct AppConfig {
     pub refresh_token_ttl_secs: u64,
     pub cookie_name: String,
     pub max_body_bytes: usize,
+    /// Cap of the release upload route only (`middleware::security::body_cap`).
+    pub max_upload_bytes: usize,
 }
 
 impl AppConfig {

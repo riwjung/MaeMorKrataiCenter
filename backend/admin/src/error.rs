@@ -2,12 +2,17 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Serialize;
+use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct ErrorEnvelope {
     pub request_id: String,
     pub code: String,
     pub message: String,
+    /// Typed machine-readable facts (current revision, active release, readiness report,
+    /// validation diagnostics). Never release content, credentials or customer data.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<Value>,
 }
 
 #[derive(Debug, Clone)]
@@ -17,6 +22,9 @@ pub struct AppError {
     pub public_message: String,
     pub internal_detail: Option<String>,
     pub clear_refresh_cookie: Option<String>,
+    /// Serialized as the envelope's `details`. Only client errors set it. Boxed so
+    /// `AppError` stays under clippy's `result_large_err` limit (128 bytes).
+    pub details: Option<Box<Value>>,
 }
 
 impl AppError {
@@ -27,6 +35,7 @@ impl AppError {
             public_message: message.into(),
             internal_detail: None,
             clear_refresh_cookie: None,
+            details: None,
         }
     }
 
@@ -37,6 +46,7 @@ impl AppError {
             public_message: message.into(),
             internal_detail: None,
             clear_refresh_cookie: None,
+            details: None,
         }
     }
 
@@ -50,6 +60,7 @@ impl AppError {
             public_message: message.into(),
             internal_detail: None,
             clear_refresh_cookie: Some(set_cookie_header),
+            details: None,
         }
     }
 
@@ -60,6 +71,7 @@ impl AppError {
             public_message: message.into(),
             internal_detail: None,
             clear_refresh_cookie: None,
+            details: None,
         }
     }
 
@@ -70,6 +82,7 @@ impl AppError {
             public_message: message,
             internal_detail: None,
             clear_refresh_cookie: None,
+            details: None,
         }
     }
 
@@ -94,6 +107,23 @@ impl AppError {
         Self::client_error(StatusCode::CONFLICT, "CONFLICT", message.into())
     }
 
+    /// 409 `RELEASE_NOT_READY` (D58): the publication readiness check failed. `details` is
+    /// `{"readiness":{complete,missing,unconfirmed,issues}}`.
+    pub fn release_not_ready(details: Value) -> Self {
+        Self::client_error(
+            StatusCode::CONFLICT,
+            "RELEASE_NOT_READY",
+            "Release is not ready for publication.".to_string(),
+        )
+        .with_details(details)
+    }
+
+    /// Attaches typed `details` to a client error. Callers pass allow-listed values only.
+    pub fn with_details(mut self, details: Value) -> Self {
+        self.details = Some(Box::new(details));
+        self
+    }
+
     /// 405 `METHOD_NOT_ALLOWED` (D15). axum adds the `Allow` header.
     pub fn method_not_allowed() -> Self {
         Self::client_error(
@@ -110,6 +140,7 @@ impl AppError {
             public_message: "Request body exceeds maximum allowed size.".to_string(),
             internal_detail: None,
             clear_refresh_cookie: None,
+            details: None,
         }
     }
 
@@ -120,6 +151,7 @@ impl AppError {
             public_message: "Too many requests. Try again later.".to_string(),
             internal_detail: None,
             clear_refresh_cookie: None,
+            details: None,
         }
     }
 
@@ -130,6 +162,7 @@ impl AppError {
             public_message: "Required service dependency is unavailable.".to_string(),
             internal_detail: Some(detail.into()),
             clear_refresh_cookie: None,
+            details: None,
         }
     }
 
@@ -140,6 +173,7 @@ impl AppError {
             public_message: "An unexpected internal error occurred.".to_string(),
             internal_detail: Some(detail.into()),
             clear_refresh_cookie: None,
+            details: None,
         }
     }
 
@@ -155,6 +189,7 @@ impl AppError {
                 request_id: request_id.to_string(),
                 code: self.code.to_string(),
                 message: self.public_message,
+                details: self.details.map(|d| *d),
             }),
         )
             .into_response();
@@ -256,6 +291,83 @@ mod tests {
             let response = err.into_response_with_request_id("req-1");
             assert_eq!(response.status(), status);
             assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+    }
+
+    fn body_json(response: Response) -> serde_json::Value {
+        let bytes =
+            super::tests_support::block_on(axum::body::to_bytes(response.into_body(), 1 << 16))
+                .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[test]
+    fn envelope_omits_details_when_none() {
+        let json = body_json(
+            AppError::not_found("Release not found.").into_response_with_request_id("r1"),
+        );
+        assert_eq!(
+            json,
+            serde_json::json!({"request_id":"r1","code":"NOT_FOUND","message":"Release not found."})
+        );
+    }
+
+    #[test]
+    fn envelope_carries_typed_details() {
+        let err = AppError::conflict("Revision is not current.")
+            .with_details(serde_json::json!({"current_revision": 4}));
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        let json = body_json(err.into_response_with_request_id("r2"));
+        assert_eq!(json["code"], "CONFLICT");
+        assert_eq!(json["details"], serde_json::json!({"current_revision": 4}));
+    }
+
+    #[test]
+    fn release_not_ready_is_409_with_readiness_details() {
+        let readiness =
+            serde_json::json!({"readiness":{"complete":1,"missing":0,"unconfirmed":1,"issues":[]}});
+        let err = AppError::release_not_ready(readiness.clone());
+        assert_eq!(err.status, StatusCode::CONFLICT);
+        assert_eq!(err.code, "RELEASE_NOT_READY");
+        assert!(err.internal_detail.is_none());
+        let response = err.into_response_with_request_id("r3");
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let json = body_json(response);
+        assert_eq!(json["code"], "RELEASE_NOT_READY");
+        assert_eq!(json["details"], readiness);
+    }
+
+    #[test]
+    fn server_errors_carry_no_details() {
+        let json = body_json(
+            AppError::internal("SQLITE_ERROR secret").into_response_with_request_id("r4"),
+        );
+        assert!(json.get("details").is_none());
+        assert!(!json.to_string().contains("SQLITE"));
+    }
+}
+
+#[cfg(test)]
+mod tests_support {
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+
+    pub(super) fn block_on<F: Future>(fut: F) -> F::Output {
+        fn noop(_: *const ()) {}
+        fn clone(ptr: *const ()) -> RawWaker {
+            RawWaker::new(ptr, &VTABLE)
+        }
+        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
+        let waker = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) };
+        let mut cx = Context::from_waker(&waker);
+        let mut pinned = pin!(fut);
+        loop {
+            match pinned.as_mut().poll(&mut cx) {
+                Poll::Ready(val) => return val,
+                Poll::Pending => std::thread::yield_now(),
+            }
         }
     }
 }

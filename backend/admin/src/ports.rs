@@ -1,6 +1,7 @@
 use crate::auth::jwt::{PublicJwk, Role};
 use crate::config::AppConfig;
 use crate::error::AppError;
+use crate::knowledge::store::{KnowledgeAdminStore, ReadingAdminStore};
 use crate::master_data::store::MasterDataStore;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -117,4 +118,6 @@ pub struct AppPorts {
     pub secrets: Arc<dyn SecretStore>,
     pub clock: Arc<dyn Clock>,
     pub master_data: Arc<dyn MasterDataStore>,
+    pub knowledge: Arc<dyn KnowledgeAdminStore>,
+    pub readings: Arc<dyn ReadingAdminStore>,
 }

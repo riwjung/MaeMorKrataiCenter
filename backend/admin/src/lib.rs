@@ -2,6 +2,7 @@ pub mod adapters;
 pub mod auth;
 pub mod config;
 pub mod error;
+pub mod knowledge;
 pub mod master_data;
 pub mod middleware;
 pub mod ports;
@@ -30,6 +31,8 @@ pub fn build_router(ports: AppPorts) -> Router {
         .route("/v1/me", get(get_me))
         .route("/v1/admin/auth/keys/rotate", post(post_rotate_keys))
         .merge(crate::master_data::routes::routes())
+        .merge(crate::knowledge::release_routes::routes())
+        .merge(crate::knowledge::reading_routes::routes())
         // Must come after every `.route(...)` and `.merge(...)`: it covers the routes registered so far.
         .method_not_allowed_fallback(fallback_method_not_allowed)
         .fallback(fallback_not_found)

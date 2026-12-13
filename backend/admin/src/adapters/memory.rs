@@ -1,4 +1,6 @@
+use crate::adapters::memory_knowledge::MemoryKnowledge;
 use crate::adapters::memory_master_data::MemoryMasterData;
+use crate::adapters::memory_readings::MemoryReadings;
 use crate::auth::jwt::PublicJwk;
 use crate::config::{AppConfig, Environment};
 use crate::error::AppError;
@@ -19,6 +21,10 @@ pub struct MemoryStore {
     /// Shared with `master_data`, so admin master-data writes and SPEC-001 events land in one list.
     pub audit_events: Arc<Mutex<Vec<AuditEventInput>>>,
     pub master_data: Arc<MemoryMasterData>,
+    /// Shares `audit_events`, like `master_data`.
+    pub knowledge: Arc<MemoryKnowledge>,
+    /// Owner reading port (SPEC-003c p5); shares `audit_events`.
+    pub readings: Arc<MemoryReadings>,
     pub rate_counts: Mutex<HashMap<String, u32>>,
     pub rate_limit_max: AtomicU64,
     pub db_healthy: AtomicBool,
@@ -41,6 +47,8 @@ impl MemoryStore {
             master_data: Arc::new(MemoryMasterData::seeded_with_audit(Arc::clone(
                 &audit_events,
             ))),
+            knowledge: Arc::new(MemoryKnowledge::new(Arc::clone(&audit_events))),
+            readings: Arc::new(MemoryReadings::with_audit(Arc::clone(&audit_events))),
             audit_events,
             ..Default::default()
         })
@@ -57,6 +65,7 @@ impl MemoryStore {
                 refresh_token_ttl_secs: 604_800,
                 cookie_name: "mmk_admin_rt".to_string(),
                 max_body_bytes: 65_536,
+                max_upload_bytes: crate::config::MAX_UPLOAD_BYTES,
             },
             repo: self.clone(),
             storage: self.clone(),
@@ -64,6 +73,8 @@ impl MemoryStore {
             secrets: self.clone(),
             clock: self.clone(),
             master_data: self.master_data.clone(),
+            knowledge: self.knowledge.clone(),
+            readings: self.readings.clone(),
         }
     }
 }

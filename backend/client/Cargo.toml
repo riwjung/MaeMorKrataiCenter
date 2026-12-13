@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 async-trait = "0.1.88"
+backend-engine-a = { path = "../engine-a" }
 backend-master-data = { path = "../master-data" }
 axum = { version = "0.8", default-features = false, features = ["json", "macros", "query"] }
 base64 = "0.22"
@@ -20,6 +21,7 @@ rsa = { version = "0.9.10", features = ["sha2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+subtle = "2.6"
 tower-service = "0.3"
 uuid = { version = "1", features = ["v4", "js", "serde"] }
 worker = { version = "0.8.5", features = ["http", "d1", "axum"] }
@@ -31,4 +33,5 @@ wasm-bindgen = "0.2"
 d1-local = { path = "../tools/d1-local" }
 rand_core = { version = "0.6", features = ["getrandom"] }
 signature = "2.2"
+tokio = { version = "1", features = ["rt"] }
 tower = { version = "0.5", features = ["util"] }

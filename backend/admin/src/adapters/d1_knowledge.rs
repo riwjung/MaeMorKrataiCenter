@@ -1,0 +1,85 @@
+//! D1 binding of the `KnowledgeSql` port. Text and null bind like the master-data adapter;
+//! integers bind as JS numbers after the 2^53 check; blobs bind as `Uint8Array`, the
+//! documented D1 BLOB input (spike record in plan SPEC-003c-p3 task 02). Results are read
+//! from the `row_json` column only. Errors are formatted through `D1Error::cause()`.
+
+use crate::knowledge::sql::{classify_failure, safe_number, KnowledgeSql, SqlFailure};
+use async_trait::async_trait;
+use backend_knowledge_store::{Param, Stmt};
+use serde::Deserialize;
+use worker::d1::{D1PreparedStatement, D1Result};
+use worker::js_sys::Uint8Array;
+use worker::send::{SendFuture, SendWrapper};
+use worker::wasm_bindgen::JsValue;
+use worker::D1Database;
+
+pub struct D1KnowledgeSql {
+    db: SendWrapper<D1Database>,
+}
+
+impl D1KnowledgeSql {
+    pub fn new(db: D1Database) -> Self {
+        Self {
+            db: SendWrapper::new(db),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RowJson {
+    #[serde(default)]
+    row_json: Option<String>,
+}
+
+fn js_param(param: &Param) -> Result<JsValue, SqlFailure> {
+    Ok(match param {
+        Param::Text(text) => JsValue::from_str(text),
+        Param::Int(value) => JsValue::from_f64(safe_number(*value)?),
+        Param::Blob(bytes) => Uint8Array::from(bytes.as_slice()).into(),
+        Param::Null => JsValue::NULL,
+    })
+}
+
+fn prepare(db: &D1Database, stmt: &Stmt) -> Result<D1PreparedStatement, SqlFailure> {
+    let values = stmt
+        .params
+        .iter()
+        .map(js_param)
+        .collect::<Result<Vec<_>, _>>()?;
+    db.prepare(stmt.sql)
+        .bind(&values)
+        .map_err(|e| SqlFailure::Bind(format!("D1 bind error: {e}")))
+}
+
+fn d1_cause(err: &worker::Error) -> String {
+    match err {
+        worker::Error::D1(d1) => d1.cause(),
+        other => other.to_string(),
+    }
+}
+
+fn rows(result: &D1Result) -> Result<Vec<String>, SqlFailure> {
+    result
+        .results::<RowJson>()
+        .map(|rows| rows.into_iter().filter_map(|row| row.row_json).collect())
+        .map_err(|e| SqlFailure::Unavailable(format!("D1 result decode error: {e}")))
+}
+
+#[async_trait]
+impl KnowledgeSql for D1KnowledgeSql {
+    async fn batch(&self, stmts: Vec<Stmt>) -> Result<Vec<Vec<String>>, SqlFailure> {
+        let db: &D1Database = &self.db;
+        SendFuture::new(async move {
+            let prepared = stmts
+                .iter()
+                .map(|stmt| prepare(db, stmt))
+                .collect::<Result<Vec<_>, _>>()?;
+            let results = db
+                .batch(prepared)
+                .await
+                .map_err(|e| classify_failure(&d1_cause(&e)))?;
+            results.iter().map(rows).collect()
+        })
+        .await
+    }
+}

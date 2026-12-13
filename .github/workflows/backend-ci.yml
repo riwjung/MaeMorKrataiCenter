@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "docs/reference/engine-a/**"
       - ".github/workflows/backend-*.yml"
   push:
     branches: [main]
     paths:
       - "backend/**"
+      - "docs/reference/engine-a/**"
       - ".github/workflows/backend-*.yml"
 
 concurrency:
@@ -42,7 +44,7 @@ jobs:
           workspaces: backend
 
       - name: Cargo check (wasm32, workers only)
-        run: cargo check --workspace --exclude create-user --exclude seed-build --exclude d1-local --target wasm32-unknown-unknown --locked
+        run: cargo check --workspace --exclude create-user --exclude seed-build --exclude d1-local --exclude knowledge-local --target wasm32-unknown-unknown --locked
 
       - name: Cargo test
         run: cargo test --workspace --locked
@@ -51,11 +53,11 @@ jobs:
       - name: Rustfmt
         run: cargo fmt --all --check
 
-      - name: Clippy (host, all targets incl. tests, create-user, seed-build and d1-local)
+      - name: Clippy (host workspace, all targets)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Clippy (wasm32, workers only)
-        run: cargo clippy --workspace --exclude create-user --exclude seed-build --exclude d1-local --target wasm32-unknown-unknown --locked -- -D warnings
+        run: cargo clippy --workspace --exclude create-user --exclude seed-build --exclude d1-local --exclude knowledge-local --target wasm32-unknown-unknown --locked -- -D warnings
 
   # Real SQL on local D1 (B3). Separate job so the Rust job stays Node-free. No secrets; wrangler pinned.
   d1-tests:
@@ -76,7 +78,7 @@ jobs:
 
       - name: Install wrangler (pinned; local D1 only)
         working-directory: backend/admin
-        run: npm install --no-save wrangler@4.168.0
+        run: npm ci
 
       - name: D1-level tests (make test-d1)
         env:

@@ -21,7 +21,14 @@
 | `admin/src/adapters/memory_master_data/` | `MemoryMasterData` for host tests: writes are applied to a cloned state and swapped in on success, with `fail_audit` and `db_down` switches. |
 | `admin/src/ports.rs` | `AppPorts.master_data: Arc<dyn MasterDataStore>`. |
 | `admin/src/error.rs` | `validation_failed`, `invalid_reference`, `not_found`, `conflict`, `method_not_allowed` next to the SPEC-001 constructors. |
-| `admin/src/middleware/security.rs` | Request id, CORS (`GET, POST, PUT, DELETE, OPTIONS`), `Origin` check, body cap, `no-store`. |
+| `admin/src/middleware/security.rs` | Request id, CORS (`GET, POST, PUT, DELETE, OPTIONS`), `Origin` check, body cap (64 KiB; 2 MiB for the release upload route, `body_cap`), `no-store`. |
+| `admin/src/knowledge/release_routes.rs` | The ten knowledge release routes (SPEC-003c p4); role extractor first, one `KnowledgeAdminStore` call per request. |
+| `admin/src/knowledge/http_error.rs` | The one mapping from `KnowledgeError` to `AppError` with typed `details`. |
+| `admin/src/knowledge/reading_routes.rs` | Owner reading list and trace routes (SPEC-003c p5). |
+| `admin/src/knowledge/reading_sql.rs` | Reading list and trace statements and row decoders; the trace batch starts with its guarded audit insert. |
+| `admin/src/knowledge/cursor.rs` | Signed opaque reading-list cursor (HMAC-SHA256 under a key derived from `KEY_ENCRYPTION_KEY`). |
+| `admin/src/adapters/d1_readings.rs` / `memory_readings.rs` | `ReadingAdminStore` on D1 and in memory. |
+| `admin/tests/spec_003c_readings.rs` / `d1_readings.rs` | Reading routes over HTTP; reading SQL on local D1 (`make test-d1-readings-admin`). |
 | `admin/src/lib.rs` | `build_router`: the routes, `method_not_allowed_fallback`, `fallback_not_found`. |
 | `admin/tests/spec_002b/` | Host scenario tests on the memory adapters. |
 | `admin/tests/d1_write/` | Real local D1 tests of every admin statement (`make test-d1-write`). |

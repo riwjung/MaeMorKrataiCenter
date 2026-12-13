@@ -32,6 +32,20 @@ pub trait TurnstileTransport: Send + Sync {
     ) -> Result<TurnstileSiteVerifyResponse, ClientError>;
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+const SITEVERIFY_URL: &str = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn approved_siteverify_url(configured: &str) -> Result<&'static str, ClientError> {
+    if configured == SITEVERIFY_URL {
+        Ok(SITEVERIFY_URL)
+    } else {
+        Err(ClientError::service_unavailable(
+            "Turnstile verification destination is not approved",
+        ))
+    }
+}
+
 pub struct WorkerTurnstileTransport;
 
 #[cfg(target_arch = "wasm32")]
@@ -45,6 +59,7 @@ impl TurnstileTransport for WorkerTurnstileTransport {
         use wasm_bindgen::JsValue;
         use worker::send::SendFuture;
 
+        let verify_url = approved_siteverify_url(verify_url)?;
         let body_json = serde_json::to_string(&payload)
             .map_err(|_| ClientError::internal("failed to serialize Turnstile payload"))?;
         let headers = worker::Headers::new();
@@ -55,6 +70,7 @@ impl TurnstileTransport for WorkerTurnstileTransport {
         let mut init = worker::RequestInit::new();
         init.with_method(worker::Method::Post)
             .with_headers(headers)
+            .with_redirect(worker::RequestRedirect::Manual)
             .with_body(Some(JsValue::from_str(&body_json)));
 
         let req = worker::Request::new_with_init(verify_url, &init)
@@ -263,5 +279,30 @@ mod tests {
                 axum::http::StatusCode::SERVICE_UNAVAILABLE
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::*;
+
+    #[test]
+    fn official_siteverify_is_the_only_deployed_destination() {
+        assert_eq!(
+            approved_siteverify_url(SITEVERIFY_URL).unwrap(),
+            SITEVERIFY_URL
+        );
+        for destination in [
+            "http://challenges.cloudflare.com/turnstile/v0/siteverify",
+            "https://unapproved.invalid/turnstile/v0/siteverify",
+            "https://challenges.cloudflare.com/other",
+            "https://challenges.cloudflare.com:443/turnstile/v0/siteverify",
+            "https://fixture@challenges.cloudflare.com/turnstile/v0/siteverify",
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify?fixture=1",
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify#fixture",
+            "http://127.0.0.1:1234/",
+        ] {
+            assert!(approved_siteverify_url(destination).is_err());
+        }
     }
 }

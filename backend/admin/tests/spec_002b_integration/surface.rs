@@ -35,7 +35,7 @@ struct Route {
     public: bool,
 }
 
-/// Every path and method of `docs/api/admin/openapi.yaml` v0.3.0. `public` marks routes without a bearer token.
+/// Every path and method of `docs/api/admin/openapi.yaml` v0.4.0. `public` marks routes without a bearer token.
 const ROUTES: &[Route] = &[
     Route {
         path: "/health",
@@ -162,7 +162,63 @@ const ROUTES: &[Route] = &[
         methods: &["DELETE", "PUT"],
         public: false,
     },
+    // SPEC-003c (contract v0.4.0): knowledge releases and the owner reading trace view.
+    Route {
+        path: "/v1/admin/knowledge/releases",
+        methods: &["GET"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/releases/{id}",
+        methods: &["DELETE", "GET", "PUT"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/releases/{id}/content",
+        methods: &["GET"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/releases/{id}/submit",
+        methods: &["POST"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/releases/{id}/reopen",
+        methods: &["POST"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/releases/{id}/confirmations",
+        methods: &["POST"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/releases/{id}/publish",
+        methods: &["POST"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/releases/{id}/rollback",
+        methods: &["POST"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/readings",
+        methods: &["GET"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/readings/{id}",
+        methods: &["GET"],
+        public: false,
+    },
 ];
+
+/// SPEC-003c paths: counted apart from the SPEC-002b master-data operations.
+fn is_spec_003c(path: &str) -> bool {
+    path.starts_with("/v1/admin/knowledge/") || path.starts_with("/v1/admin/readings")
+}
 
 const ALL_METHODS: [&str; 5] = ["GET", "POST", "PUT", "DELETE", "PATCH"];
 
@@ -343,7 +399,7 @@ fn contract_routes(yaml: &str) -> BTreeMap<String, BTreeSet<String>> {
 }
 
 #[test]
-fn route_table_matches_contract_v0_3_0() {
+fn route_table_matches_contract_v0_4_0() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../docs/api/admin/openapi.yaml"
@@ -353,7 +409,7 @@ fn route_table_matches_contract_v0_3_0() {
         return;
     };
     assert!(
-        yaml.contains("version: 0.3.0"),
+        yaml.contains("version: 0.4.0"),
         "the contract version changed: update ROUTES and this check"
     );
     let from_table: BTreeMap<String, BTreeSet<String>> = ROUTES
@@ -372,10 +428,24 @@ fn route_table_matches_contract_v0_3_0() {
 fn route_table_has_29_master_data_operations() {
     let count: usize = ROUTES
         .iter()
-        .filter(|r| r.path.starts_with("/v1/admin/") && r.path != "/v1/admin/auth/keys/rotate")
+        .filter(|r| {
+            r.path.starts_with("/v1/admin/")
+                && r.path != "/v1/admin/auth/keys/rotate"
+                && !is_spec_003c(r.path)
+        })
         .map(|r| r.methods.len())
         .sum();
     assert_eq!(count, 29);
+}
+
+#[test]
+fn scenario_40_route_table_has_12_spec_003c_operations() {
+    let count: usize = ROUTES
+        .iter()
+        .filter(|r| is_spec_003c(r.path))
+        .map(|r| r.methods.len())
+        .sum();
+    assert_eq!(count, 12);
 }
 
 #[test]

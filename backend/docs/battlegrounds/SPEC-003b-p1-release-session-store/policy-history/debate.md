@@ -1,0 +1,9 @@
+# Policy identity and catalog revisions
+
+| Approach | Security | Technical debt | Implementation |
+| --- | --- | --- | --- |
+| Immutable versions and append-only activation with catalog tombstones | An A/B/A switch has a different generation. An edit, removal or restoration increments each affected suggestion's revision. A guarded CAS prevents a competing switch from overwriting newer history. | One version table and an activation log. The latest catalog is bounded and its prior revisions are available for inspection. | Two contiguous D1 inserts and a result probe. Deterministic JSON gives the commit guard exact ID, revision, digest and classification. |
+| Mutable policy document with digest only | A rollback can revive a live clearance. A removed and restored exact text can incorrectly recover its fallback grant. | Simple schema with missing revision history. | One write. Reject. |
+| Normalize every activation's catalog entry into separate rows | Enforces text revision constraints per row but still needs full-version CAS and a bounded transaction spanning the catalog. | More indexes and per-activation child rows. | More statements or bulk JSON insertion from the same input. Consider if measured catalog size exceeds the current bound. |
+
+Select immutable material and a guarded activation history. The policy installer supplies exact prior identity and current validated catalog entries, including tombstones. It validates p2 launch evidence and may reuse fallback approval only for an unchanged exact-text revision. The p1 trust boundary is the owner-controlled installer seam. Callers from the customer API read the installed state. This comparison was performed by the Planner while all parallel slots were occupied. The Plan Auditor should independently review the installer projection and source guard together. [D43](../../../decisions/D43.md) · [D50](../../../decisions/D50.md)
