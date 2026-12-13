@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["master-data", "client", "admin", "tools/create-user", "tools/seed-build", "tools/d1-local"]
+members = ["master-data", "engine-a", "knowledge-store", "client", "admin", "tools/create-user", "tools/seed-build", "tools/d1-local", "tools/knowledge-local"]
 
 [profile.release]
 opt-level = "s"

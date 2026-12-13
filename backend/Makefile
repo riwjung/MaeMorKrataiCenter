@@ -22,20 +22,20 @@ help: ## List all targets
 # ---- Verify & build ---------------------------------------------------------
 
 check: ## Type-check Workers for wasm32
-	cargo check --workspace --exclude create-user --exclude seed-build --exclude d1-local --target wasm32-unknown-unknown
+	cargo check --workspace --exclude create-user --exclude seed-build --exclude d1-local --exclude knowledge-local --target wasm32-unknown-unknown --locked
 
 test: ## Run all tests
 	cargo test --workspace
 
 # D1-level tests: real SQL on isolated local D1 state under target/tmp/d1 (never the dev DB, never remote).
-# Needs Node.js and wrangler (npx). Tests are #[ignore]d in `make test`; one thread keeps memory low.
+# Install Wrangler with npm ci in backend/admin. Run these ignored tests serially.
 # Plan p2 adds the prerequisite line `test-d1: test-d1-read` (client SQL on the same harness) without editing this recipe.
 test-d1: ## Run D1-level SQL tests on local D1 via wrangler (A2, scenario 27, client SQL)
 	cargo test -p seed-build --test d1 -- --ignored --test-threads=1
 
 # Runs the client master-data SQL (client/src/adapters/d1_master_data.rs) through the production
 # parse code on an isolated local D1 (target/tmp/d1/client_master_data_sql, via the d1-local
-# crate) with the real migrations and seed. Needs Node.js (npx wrangler).
+# crate) with the real migrations and seed. It uses the installed local Wrangler.
 test-d1-read: seed-build ## Run the client master-data SQL against a real local D1 (SQLite)
 	cargo test -p backend-client --test d1_master_data_sql -- --ignored --test-threads=1
 
@@ -49,6 +49,28 @@ test-d1-write: seed-build ## Run the admin master-data SQL against a real local 
 	cargo test -p backend-admin --test d1_write -- --ignored --test-threads=1
 
 test-d1: test-d1-write
+
+# Release storage checks run only on isolated local D1 with the pinned Wrangler.
+.PHONY: test-d1-knowledge
+test-d1-knowledge: ## Run Engine A release storage and local preview tests
+	cargo test --locked -p knowledge-local -- --ignored --test-threads=1
+
+test-d1: test-d1-knowledge
+
+# Admin knowledge release store (SPEC-003c p3) on isolated local D1: the production
+# SqlKnowledgeStore over LocalSql (literal SQL through the d1-local crate).
+.PHONY: test-d1-knowledge-admin
+test-d1-knowledge-admin: ## Run the admin knowledge release store against a real local D1 (SQLite)
+	cargo test --locked -p backend-admin --test d1_knowledge -- --ignored --test-threads=1
+
+test-d1: test-d1-knowledge-admin
+
+# Owner reading list and trace statements (SPEC-003c p5) on isolated local D1, one database per test.
+.PHONY: test-d1-readings-admin
+test-d1-readings-admin: ## Run the owner reading list and trace SQL against a real local D1 (SQLite)
+	cargo test --locked -p backend-admin --test d1_readings -- --ignored --test-threads=1
+
+test-d1: test-d1-readings-admin
 
 build-admin: ## Build the admin Worker bundle
 	cd admin && worker-build --release
@@ -141,3 +163,13 @@ deploy-staging: ## [CLOUD] Deploy admin then client to staging
 deploy-prod: ## [CLOUD] Deploy admin then client to prod
 	cd admin && npx wrangler deploy --env prod
 	cd client && npx wrangler deploy --env prod
+
+.PHONY: test-d1-reading smoke-reading-local
+test-d1-reading: ## Run customer reading storage and admission tests on isolated D1
+	cargo test --locked -p backend-client --test d1_readings_store -- --ignored --test-threads=1
+	cargo test --locked -p backend-client --test d1_readings_admission -- --ignored --test-threads=1
+
+test-d1: test-d1-reading
+
+smoke-reading-local: ## Exercise the customer reading Worker with synthetic loopback services
+	python3 scripts/smoke-reading-local.py

@@ -7,7 +7,7 @@
 > Rather than letting these ideas get lost or polluting active tasks, capture them here as **Proto-Specs** (Candidate Specs).
 > When the project is ready for its next cycle, **Spectre** reviews this file and graduates high-value proto-specs into formal specifications (`docs/specs/<spec-name>.md`).
 
-One register for both Workers (`client`, `admin`). Each item names the service(s) it touches. New items take the next free ID (`TODO-040`).
+One register for both Workers (`client`, `admin`). Each item names the service(s) it touches. New items take the next free ID (`TODO-071`).
 
 ---
 
@@ -38,7 +38,7 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 | ID | Title | Service | Priority | Status | Discovered During | Graduated Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `TODO-002` | AI-Native LLM Chat, RAG Database & Agentic Tools | both | High | PROPOSED | SPEC-001 Scoping | - |
-| `TODO-003` | 3+1 Reading Engine: Sessions, Knowledge Releases & Eval | both | High | PROPOSED | SPEC-001 Scoping | - |
+| `TODO-003` | 3+1 Reading Engine: Sessions, Knowledge Releases & Eval | both | High | GRADUATED_TO_SPEC (partial; 003a, 003b and 003c complete) | SPEC-001 Scoping | [SPEC-003](docs/specs/SPEC-003-reading-engine.md), [003a](docs/specs/SPEC-003a-engine-a-knowledge-data.md), [003b](docs/specs/SPEC-003b-customer-reading-api.md), [003c](docs/specs/SPEC-003c-knowledge-admin-api.md) |
 | `TODO-004` | Orders, Credits Ledger, Payment Webhooks & Reconciliation | both | Medium | PROPOSED | SPEC-001 Scoping | - |
 | `TODO-005` | Customer Accounts, Auth & Saved Reading History | client | Medium | PROPOSED | SPEC-001 Scoping | - |
 | `TODO-006` | Hardening: Clippy/Rustfmt, HTTPS URL Guard, Audit Logs, Timing Parity, `cargo-audit` | both | Low | IN_PROGRESS | SPEC-001 Security Audit | - |
@@ -80,6 +80,31 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 | `TODO-043` | 413 coverage for PUT and for a chunked body without `Content-Length` (`V2B-PS4`) | admin | Low | PROPOSED | SPEC-002b verification | - |
 | `TODO-044` | Shorten `make test-d1` (about 21 minutes) (`V2B-PS5`) | both | Low | PROPOSED | SPEC-002b verification | - |
 | `TODO-045` | Smoke scripts stop Workers with `pkill -f`: document the port caveat (`V2B-PS6`) | both | Low | PROPOSED | SPEC-002b verification | - |
+| `TODO-046` | Cache verified immutable reading releases when measurements justify it | client | Medium | PROPOSED | SPEC-003b p1 plan audit | - |
+| `TODO-047` | Reconcile held Clef reservations with attributable provider billing | client | Medium | PROPOSED | SPEC-003b p2 plan audit | - |
+| `TODO-048` | Blob type CHECKs on release digest and chunk columns | both | Low | PROPOSED | SPEC-003c p1 plan audit | - |
+| `TODO-049` | Consistent and paged reads of releases above one chunk page | both | Low | PROPOSED | SPEC-003c p1, p2, p3 plan audit | - |
+| `TODO-050` | `knowledge-local` verbs for review and publication | tools | Low | PROPOSED | SPEC-003c p2 plan audit | - |
+| `TODO-051` | Staging smoke test of the wasm D1 binding path for release uploads | admin | Medium | PROPOSED | SPEC-003c p3 plan audit | - |
+| `TODO-052` | Streaming validation of release uploads | admin | Low | PROPOSED | SPEC-003c p4 plan audit | - |
+| `TODO-053` | `ETag` and `If-Match` for release revisions | admin | Low | PROPOSED | SPEC-003c p4 plan audit | - |
+| `TODO-054` | Owner publish dry run against the current active release | admin | Low | PROPOSED | SPEC-003c p4 plan audit | - |
+| `TODO-055` | Retention for release and trace-read audit events | admin | Medium | PROPOSED | SPEC-003c p5 plan audit | - |
+| `TODO-056` | Stored `needs_owner` flag for the owner reading list | both | Low | PROPOSED | SPEC-003c p5 plan audit | - |
+| `TODO-057` | Dedicated key for the reading-list cursor | admin | Low | PROPOSED | SPEC-003c p5 plan audit | - |
+| `TODO-058` | Shared guarded audit planner for owner reads in `backend-knowledge-store` | admin | Low | PROPOSED | SPEC-003c p5 plan audit | - |
+| `TODO-059` | Retire the CLI-only `StaleEvidence` check in `knowledge-local` | tools | Low | PROPOSED | SPEC-003c plan audit | - |
+| `TODO-060` | Strengthen the HTTP cursor tamper test | admin | Low | PROPOSED | SPEC-003c verification (S1) | - |
+| `TODO-061` | Reject unauthenticated oversized release uploads before buffering | admin | Low | PROPOSED | SPEC-003c verification (S2) | - |
+| `TODO-062` | Owner and reading routes in the admin smoke | admin | Medium | PROPOSED | SPEC-003c verification (S3) | - |
+| `TODO-063` | Run the `reading-policy-local` ignored test in `make test-d1-reading` | client | Low | PROPOSED | SPEC-003c verification (S4) | - |
+| `TODO-064` | Fix the wasm32 clippy line in the gb-verify skill | both | Low | PROPOSED | SPEC-003c verification (S5) | - |
+| `TODO-065` | Automated OpenAPI reference and operationId check | admin | Low | PROPOSED | SPEC-003c verification (S6) | - |
+| `TODO-066` | Admin-level pin assertion for publish and rollback | admin | Low | PROPOSED | SPEC-003c verification (S7) | - |
+| `TODO-067` | Bound the length of validator diagnostics in error details | admin | Low | PROPOSED | SPEC-003c verification (S8) | - |
+| `TODO-068` | Dependency CVE scan before staging | both | Medium | PROPOSED | SPEC-003c verification (S9) | - |
+| `TODO-069` | Rate limits, audit retention and a dedicated cursor key for the new admin routes | admin | Low | PROPOSED | SPEC-003c verification (S10) | - |
+| `TODO-070` | Shorten `make test-d1` | both | Low | PROPOSED | SPEC-003c verification (S11) | - |
 
 ---
 
@@ -101,7 +126,8 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
   - After `SPEC-002` is live and reader-approved knowledge releases exist (`TODO-003`).
 
 ### [TODO-003] 3+1 Reading Engine: Sessions, Knowledge Releases & Eval
-- **Status**: `PROPOSED`
+- **Deferred from SPEC-003 v1 (D22, 2026-12-08)**: Direct A/B comparison requires reader-defined comparison rules and tests in a later spec. V1 asks the customer to reframe as a guidance question before drawing; do not silently label this as an answered A/B choice.
+- **Status**: `GRADUATED_TO_SPEC` in part. [SPEC-003a](docs/specs/SPEC-003a-engine-a-knowledge-data.md) was verified on 2026-12-10. [SPEC-003b](docs/specs/SPEC-003b-customer-reading-api.md) was approved in [D51](docs/decisions/D51.md) on 2026-12-11. [SPEC-003c](docs/specs/SPEC-003c-knowledge-admin-api.md) was approved on 2026-12-12 under [D57](docs/decisions/D57.md). Per-row knowledge editing (candidate SPEC-003d), the evaluation service and manual escalation resolution remain open under [SPEC-003](docs/specs/SPEC-003-reading-engine.md).
 - **Service**: both (client: sessions and answers; admin: card data, releases, evaluation)
 - **Discovered On**: 2026-11-15
 - **Discovered By / During**: SPEC-001 Scoping (from `../docs/context/05` and `06`)
@@ -110,12 +136,13 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 - **Context & Problem Statement**:
   - client: replace the browser shuffle and demo `createReading()` in `frontend-client/src/lib/reading.ts` with a server-authoritative 3+1 draw; the 4th card stays hidden until the follow-up.
   - admin: the reader edits card scores and texts, publishes immutable knowledge releases, resolves `needs_owner` escalations, and runs evaluations on strict `development` / `holdout` splits.
+- **SPEC-003b plan candidate (p3)**: Define the owner workflow for saved `needs_owner` outcomes. Set the trace-access and knowledge-correction steps and decide whether a customer can request a separate reading.
 - **Proto-Spec Sketch (Suggested Approach)**:
   - Rules and data model are already drafted: `../docs/context/09-reading-rules-v0.md` (rules v0.2), `10-reading-master-data.md` (D1 DDL: `card_scores`, `knowledge_releases`, `reading_sessions`, `reading_outputs` with `trace_json`, `eval_runs`), `11-phase-2-plan.md` (work items).
   - Session state machine in D1, deterministic Engine A, Turnstile on session start, idempotency key.
   - Real reader answers and audio stay out of Git; rules reference them by `source_ref` only.
 - **Graduation / Promotion Criteria**:
-  - After `SPEC-002` is deployed and the reader has confirmed a first set of card scores.
+  - Originally after `SPEC-002` deployment and reader confirmation. The owner elected to start specification/build preparation before reader review returns (2026-12-08 brief, D17); the release-data approval gate is defined in SPEC-003a.
 
 ### [TODO-004] Orders, Credits Ledger, Payment Webhooks & Reconciliation
 - **Status**: `PROPOSED`
@@ -155,10 +182,11 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 - **Why Not Now?**: Non-blocking; all SPEC-001 acceptance criteria and OWASP A01–A10 checks passed.
 - **Context & Problem Statement**:
   1. ~~Clippy and rustfmt fail on existing code, so CI runs them as advisory only.~~ Done 2026-11-24 (Rust 1.100): `cargo fmt --all`; fixed `unnecessary_cast` (client and admin `Clock`), unused `DbSessionRow.token_hash` (dropped from the struct and the two SELECTs), `cloned_ref_to_slice_refs` (`auth/jwt.rs` test), `let_unit_value` (`auth/password.rs` test); allowed `result_large_err` on `authenticate_from_parts` (axum rejection type); moved `pbkdf2` to non-wasm dependencies. CI fmt and clippy steps are now blocking.
-  2. client: enforce an `https://` scheme on `TURNSTILE_VERIFY_URL` and `JWKS_URL` in staging and prod.
-  3. Structured, PII/token-redacted security logs for `401` / `403` / `429` / `503`. (Partly done 2026-11-25: every 5xx with an internal detail is logged server-side with its request id, in both Workers.)
+  2. client: enforce an `https://` scheme on `JWKS_URL` in staging and prod. SPEC-003b p5 completed the `TURNSTILE_VERIFY_URL` guard and redirect refusal.
+  3. Structured, PII/token-redacted security logs for `401` / `403` / `429` / `503`. (Partly done 2026-11-25: every 5xx with an internal detail is logged server-side with its request id, in both Workers.) SPEC-003b p5 added bounded events for customer reading denial, intake and scheduled cleanup.
   4. admin: `handle_login` returns before PBKDF2 when the email is unknown, a small timing difference between unknown emails and wrong passwords. Run a dummy verification.
   5. `cargo-audit` is not in CI.
+     - 2026-12-10: The SPEC-003a exact-lock OSV scan closed its `serde_json` and `ws` findings. Four existing Worker findings remain. Review `chrono` maintenance and the SDK `url` origin path. Check `crypto-bigint` against admin ES256 signing and assess an upgrade for the JWT `rsa` dependency, which the current application uses for public-key verification. Re-run the host, wasm32 and local Worker checks with any dependency changes. [Inventory and applicability](docs/plan-records/SPEC-003a/SPEC-003a-REVERIFICATION-REPORT.md#current-dependency-inventory)
 - **Proto-Spec Sketch (Suggested Approach)**:
   - Items 2–5 as one small maintenance PR.
 - **Graduation / Promotion Criteria**:
@@ -296,6 +324,7 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 - **Why Not Now?**: The deploy workflow already uses an unlocked `npm install`; changing both is a CI hardening task outside SPEC-002a.
 - **Context & Problem Statement**:
   `d1-tests` pins `wrangler@4.168.0` by version only (no lockfile, transitive dependencies float).
+- **Progress (2026-12-10, SPEC-003a p4/02)**: `backend-ci.yml` installs the locked Wrangler graph with `npm ci` for local D1. Both local D1 harnesses use that installed binary. The deploy workflow is the remaining part of this item.
 - **Proto-Spec Sketch (Suggested Approach)**:
   - Commit `package.json` and `package-lock.json`, use `npm ci` in `backend-ci.yml` and `backend-deploy.yml`; optionally add `cargo deny`.
 - **Graduation / Promotion Criteria**:
@@ -698,6 +727,182 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
   - Note the caveat in `docs/deployment.md`, or track the PIDs the script starts and kill only those.
 - **Graduation / Promotion Criteria**:
   - Before the smoke runs on a shared machine or in CI (`TODO-038`).
+
+### [TODO-046] Cache verified immutable reading releases when measurements justify it
+- **Status** `PROPOSED`
+- **Service** client
+- **Discovered on** 2026-12-11 in the [SPEC-003b p1 plan](docs/plan-records/SPEC-003b-p1-release-session-store/00_OVERVIEW.md)
+- **Priority** P2 (Medium)
+- Measure cold reads, query count and Worker CPU and memory with representative approved releases. If reload cost warrants a cache, key a bounded cache by verified release ID and digest. Retain the current activation check when committing a new draw.
+
+### [TODO-047] Reconcile held Clef reservations with attributable provider billing
+- **Status** `PROPOSED`
+- **Service** client
+- **Discovered on** 2026-12-11 in the [SPEC-003b p2 plan](docs/plan-records/SPEC-003b-p2-intake-policy-quota/00_OVERVIEW.md)
+- **Priority** P2 (Medium)
+- Define how an owner can close an unresolved reservation when provider usage can be attributed to the exact call and UTC billing day. Decide what evidence to retain. D41 keeps unverified reservations charged against the available budget. [D41](docs/decisions/D41.md)
+
+### [TODO-048] Blob type CHECKs on release digest and chunk columns
+- **Status** `PROPOSED`
+- **Service** both
+- **Discovered on** 2026-12-12 in the [SPEC-003c p1 plan](docs/plan-records/SPEC-003c-p1-release-store-core/00_OVERVIEW.md)
+- **Priority** P3 (Low)
+- Add `typeof(...) = 'blob'` CHECKs for `knowledge_releases.payload_digest`, `knowledge_evidence.value_digest` and `knowledge_chunks.payload`. It is a schema change outside SPEC-003c. The planner tests and the p3 real-D1 tests check the stored type today.
+
+### [TODO-049] Consistent and paged reads of releases above one chunk page
+- **Status** `PROPOSED`
+- **Service** both (admin Worker, `knowledge-local`)
+- **Discovered on** 2026-12-12 in the SPEC-003c p1, p2 and p3 plans
+- **Priority** P3 (Low)
+- A release above 64 chunks (2 MiB) is read in several batches, so a concurrent replace can make one read return `Corrupt` (500 once). The CLI needs one Wrangler process per extra page, and a full launch release has a few thousand evidence rows read in one statement. Options: one automatic re-read on `Corrupt`, a single-batch read, paged evidence reads, a one-script multi-page read in the CLI. Revisit after the upload measurement gate gives real release sizes.
+
+### [TODO-050] `knowledge-local` verbs for review and publication
+- **Status** `PROPOSED`
+- **Service** tools
+- **Discovered on** 2026-12-12 in the [SPEC-003c p2 plan](docs/plan-records/SPEC-003c-p2-knowledge-local-repoint/00_OVERVIEW.md)
+- **Priority** P3 (Low)
+- `Store` has submit, reopen, edit, confirm, copy, publish and rollback, but the binary exposes only `import` and `preview`. D55 keeps the CLI a local preview tool and sends staging and production work to the admin API, so add verbs only if local rehearsal of the review flow proves useful.
+
+### [TODO-051] Staging smoke test of the wasm D1 binding path for release uploads
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-12 in the [SPEC-003c p3 plan](docs/plan-records/SPEC-003c-p3-admin-release-store/00_OVERVIEW.md)
+- **Priority** P2 (Medium)
+- The `Uint8Array` blob binding is covered by a planning spike and by local D1 through literal SQL, not through the wasm `worker::D1` path. Run it on staging together with the 2 MB CPU and D1 write measurement that the runbook gate requires. Needs the owner's authorization (cloud state).
+
+### [TODO-052] Streaming validation of release uploads
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-12 in the [SPEC-003c p4 plan](docs/plan-records/SPEC-003c-p4-admin-release-routes/00_OVERVIEW.md)
+- **Priority** P3 (Low)
+- The middleware buffers up to 2 MiB before the handler. A streaming parser would cut peak memory. 2 MiB fits the Worker's memory, and the CPU measurement (D53) comes first.
+
+### [TODO-053] `ETag` and `If-Match` for release revisions
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-12 in the SPEC-003c p4 plan
+- **Priority** P3 (Low)
+- Standard HTTP preconditions could replace the `revision` query and body fields. D58 fixed the current shape; revisit when an admin UI exists.
+
+### [TODO-054] Owner publish dry run against the current active release
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-12 in the SPEC-003c p4 plan
+- **Priority** P3 (Low)
+- A dry-run endpoint would return the readiness report against the current active pointer. The release read already returns the same report, so add this only if the admin UI needs a single call.
+
+### [TODO-055] Retention for release and trace-read audit events
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-12 in the [SPEC-003c p5 plan](docs/plan-records/SPEC-003c-p5-owner-trace-contract/00_OVERVIEW.md)
+- **Priority** P2 (Medium)
+- `knowledge.reading.trace_read` rows grow with every owner view, and release write events grow with every upload. Spec section 6 excludes a retention job. Define the period, the job and any export before the audit table grows large.
+
+### [TODO-056] Stored `needs_owner` flag for the owner reading list
+- **Status** `PROPOSED`
+- **Service** both
+- **Discovered on** 2026-12-12 in the SPEC-003c p5 plan
+- **Priority** P3 (Low)
+- A column or partial index written by the client would make the `needs_owner` filter an index lookup. The current probe is bounded by the 30-day window, and a flag needs a migration and a client write-path change.
+
+### [TODO-057] Dedicated key for the reading-list cursor
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-12 in the SPEC-003c p5 plan
+- **Priority** P3 (Low)
+- The cursor key derives from `KEY_ENCRYPTION_KEY`, so rotating that key invalidates open cursors (the list restarts at page one). A separate secret would remove the coupling.
+
+### [TODO-058] Shared guarded audit planner for owner reads in `backend-knowledge-store`
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-12 in the SPEC-003c p5 plan and plan audit
+- **Priority** P3 (Low)
+- The trace-read audit insert is guarded by the reading's existence and lives in the admin Worker, because the shared crate's unconditional builder was removed. If a second reader of owner-only data appears, move one guarded builder into the shared crate.
+
+### [TODO-059] Retire the CLI-only `StaleEvidence` check in `knowledge-local`
+- **Status** `PROPOSED`
+- **Service** tools
+- **Discovered on** 2026-12-12 in the SPEC-003c plan audit
+- **Priority** P3 (Low)
+- The shared guards do not compare the evidence generation (p1 Battleground), so `Publication::commit` carries a CLI-only pre-check to keep the existing `StaleEvidence` behavior and test. If the CLI stays a single-operator preview tool, drop the check, the error variant and the workflow assertion together.
+
+
+### [TODO-060] Strengthen the HTTP cursor tamper test
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S1)
+- **Priority** P3 (Low)
+- In `admin/tests/spec_003c_readings.rs::scenario_33_tampered_or_foreign_cursor_is_rejected`, flip a character inside the tag and one inside the `started_at` region, so the test fails if `verify_slice` is dropped. Removing the HMAC check kept this test green during verification; only the two `cursor` unit tests failed.
+
+### [TODO-061] Reject unauthenticated oversized release uploads before buffering
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S2)
+- **Priority** P3 (Low)
+- The request-size middleware buffers up to 2 MiB on `PUT /v1/admin/knowledge/releases/{id}` before the auth extractor runs, so an anonymous caller gets 413 before 401. Check for a bearer token first, or move the 2 MiB read behind auth (OWASP A04); weigh against the "413 before parsing" rule.
+
+### [TODO-062] Owner and reading routes in the admin smoke
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S3)
+- **Priority** P2 (Medium)
+- Extend `scripts/smoke-admin-master-data.sh` with an owner user, a rules-only synthetic release with confirmation, owner 403 and 409 paths, seeded synthetic readings (list, cursor, `needs_owner`, trace, uniform 404, audit counts) and a complete synthetic 312-row release for owner publish and rollback success on the Worker runtime. The ad hoc script used in SPEC-003c verification is a starting point.
+
+### [TODO-063] Run the `reading-policy-local` ignored test in `make test-d1-reading`
+- **Status** `PROPOSED`
+- **Service** client
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S4)
+- **Priority** P3 (Low)
+- Add `cargo test --locked -p backend-client --bin reading-policy-local -- --ignored` to `make test-d1-reading`. Today `make test` ignores 160 tests and `make test-d1` runs 159; this is the one left to a manual step.
+
+### [TODO-064] Fix the wasm32 clippy line in the gb-verify skill
+- **Status** `PROPOSED`
+- **Service** both
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S5)
+- **Priority** P3 (Low)
+- `.claude/skills/gb-verify/SKILL.md` lists `--exclude create-user` only, which fails on `knowledge-local`. Use the CI set: `--exclude create-user --exclude seed-build --exclude d1-local --exclude knowledge-local`.
+
+### [TODO-065] Automated OpenAPI reference and operationId check
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S6)
+- **Priority** P3 (Low)
+- `route_table_matches_contract_v0_4_0` compares paths and methods only. Add a test or script step that resolves every internal `$ref` and rejects duplicate `operationId`s, so SPEC-003c scenario 40 is machine-checked.
+
+### [TODO-066] Admin-level pin assertion for publish and rollback
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S7)
+- **Priority** P3 (Low)
+- Add a D1 or memory test that creates a reading pinned to release B, rolls back to A (and publishes over it) and asserts the reading row and its release are unchanged (SPEC-003c scenarios 23 and 26), instead of relying on the SPEC-003b client test.
+
+### [TODO-067] Bound the length of validator diagnostics in error details
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S8)
+- **Priority** P3 (Low)
+- Cap `record` and `field` in validator diagnostics returned in `details`, and test a nested unknown key, so an uploader cannot get large submitted key names reflected.
+
+### [TODO-068] Dependency CVE scan before staging
+- **Status** `PROPOSED`
+- **Service** both
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S9)
+- **Priority** P2 (Medium)
+- Install `cargo audit` or `cargo deny`, run it, and run `npm audit` for `admin/package-lock.json`; record the result before the SPEC-003c staging deploy. Neither tool was available during verification.
+
+### [TODO-069] Rate limits, audit retention and a dedicated cursor key for the new admin routes
+- **Status** `PROPOSED`
+- **Service** admin
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S10)
+- **Priority** P3 (Low)
+- Consider a per-user rate limit on the release and reading routes, the audit retention job (P5-PS1, see D54) and a dedicated cursor key instead of deriving from `KEY_ENCRYPTION_KEY` (P5-PS3).
+
+### [TODO-070] Shorten `make test-d1`
+- **Status** `PROPOSED`
+- **Service** both
+- **Discovered on** 2026-12-13 in the SPEC-003c verification (suggestion S11)
+- **Priority** P3 (Low)
+- `make test-d1` takes about 29 minutes serially (the 65-test `d1_write` suite alone about 10 minutes). Use parallel databases per test or add a quick subset target for CI feedback.
 
 ---
 

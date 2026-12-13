@@ -1,4 +1,4 @@
-//! Runs SQL on isolated local D1 state through `npx wrangler d1 execute --local`.
+//! Runs SQL on isolated local D1 state through the installed `wrangler d1 execute --local`.
 //!
 //! Test-only helper shared by `tools/seed-build/tests/d1/` and `client/tests/d1_master_data_sql.rs`.
 //! Each `D1Local` owns a `--persist-to` directory `backend/target/tmp/d1/<name>`. The directory is
@@ -130,20 +130,18 @@ impl D1Local {
             !args.contains(&"--remote"),
             "D1 tests never run against a remote database"
         );
-        Command::new("npx")
-            .arg("wrangler")
+        let admin = backend_dir().join("admin");
+        Command::new(admin.join("node_modules/.bin/wrangler"))
             .args(args)
             .arg("--persist-to")
             .arg(&self.persist_dir)
-            .current_dir(backend_dir().join("admin"))
+            .current_dir(admin)
             .env("WRANGLER_SEND_METRICS", "false")
+            .env("WRANGLER_WRITE_LOGS", "false")
             .stdin(Stdio::null())
             .output()
             .unwrap_or_else(|e| {
-                panic!(
-                    "cannot run `npx wrangler` ({e}); make test-d1 needs Node.js and wrangler \
-                     (cd admin && npm install --no-save wrangler@4.168.0)"
-                )
+                panic!("cannot run local Wrangler ({e}); run `npm ci` in backend/admin")
             })
     }
 }

@@ -98,9 +98,9 @@ A local load run twice gives identical counts: 78 cards, 74 art entries, 22 null
 - the schema and seed tests in `tools/seed-build/tests/d1/` (scenario A2, scenario 27 and the seed load equality);
 - once plan p2 is merged, the `client` crate's `client/tests/d1_master_data_sql.rs`, which runs the Worker's own SQL constants and parse code. `make test-d1` reaches it through the prerequisite line `test-d1: test-d1-read`.
 
-The full run takes about 2 minutes and needs Node.js and `npx wrangler`.
+Run the full suite serially with the installed Wrangler. Runtime depends on the machine and the selected suite.
 
-Both suites use the dev-only crate `tools/d1-local` (`D1Local`). Each test owns `backend/target/tmp/d1/<name>`, passed to `npx wrangler d1 execute --local --persist-to`, run from `admin/`. The harness panics on any argument list that contains `--remote`. This state is separate from the developer's `admin/.wrangler/state`, which `make migrate-local`, `make seed-local` and `make smoke-local` use.
+Both suites use the dev-only crate `tools/d1-local` (`D1Local`). Each test owns `backend/target/tmp/d1/<name>`, passed to `admin/node_modules/.bin/wrangler d1 execute --local --persist-to`, with `admin/` as the working directory. The harness panics on any argument list that contains `--remote`. This state is separate from the developer's `admin/.wrangler/state`, which `make migrate-local`, `make seed-local` and `make smoke-local` use.
 
 The `D1Local` API:
 
@@ -114,9 +114,9 @@ The `D1Local` API:
 
 Test names are letters, digits and underscores and are unique per test.
 
-To add a test to `seed-build`, add a file in `tools/seed-build/tests/d1/` and one `mod` line in `tools/seed-build/tests/d1/main.rs`. Mark each test `#[ignore = "needs npx wrangler and local D1; run with make test-d1"]`.
+To add a test to `seed-build`, add a file in `tools/seed-build/tests/d1/` and one `mod` line in `tools/seed-build/tests/d1/main.rs`. Mark each test `#[ignore = "needs pinned Wrangler and local D1; run with make test-d1"]`.
 
-CI runs `make test-d1` in the job `d1-tests` (Node 22, `wrangler@4.168.0`).
+Run `(cd admin && npm ci)` from `backend/` before the D1 tests. The `d1-tests` CI job uses Node 22 and the same locked Wrangler `4.172.1` installation.
 
 `make test-d1` also runs `make test-d1-write` (SPEC-002b): every admin write statement on a real local D1 through `admin/tests/d1_write/`, with the same `tools/d1-local` harness. The CI job `d1-tests` therefore covers it with no workflow change. `make smoke-admin-local` uses the developer state `admin/.wrangler/state`, like `make smoke-local`; it snapshots and restores that state.
 

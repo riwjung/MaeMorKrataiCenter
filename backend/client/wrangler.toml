@@ -11,6 +11,12 @@ command = "worker-build --release"
 [cache]
 enabled = true
 
+[ai]
+binding = "AI"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
 [vars]
 ENVIRONMENT = "dev"
 ALLOWED_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
@@ -42,6 +48,12 @@ name = "maemorkratai-backend-client-staging"
 [env.staging.cache]
 enabled = true
 
+[env.staging.ai]
+binding = "AI"
+
+[env.staging.triggers]
+crons = ["*/5 * * * *"]
+
 [env.staging.vars]
 ENVIRONMENT = "staging"
 ALLOWED_ORIGINS = "https://staging.maemorkratai.com,https://mmk-frontend-client.maemorkratai.workers.dev"
@@ -72,6 +84,12 @@ name = "maemorkratai-backend-client-prod"
 
 [env.prod.cache]
 enabled = true
+
+[env.prod.ai]
+binding = "AI"
+
+[env.prod.triggers]
+crons = ["*/5 * * * *"]
 
 [env.prod.vars]
 ENVIRONMENT = "prod"

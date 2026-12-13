@@ -34,9 +34,11 @@ pub async fn security_pipeline_middleware(
     mut req: Request,
     next: Next,
 ) -> Response {
-    let req_id = req
-        .headers()
-        .get("x-request-id")
+    let reading_path = is_reading_path(req.uri().path());
+    let request_id = (!reading_path)
+        .then(|| req.headers().get("x-request-id"))
+        .flatten();
+    let req_id = request_id
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_graphic()))
@@ -45,9 +47,8 @@ pub async fn security_pipeline_middleware(
 
     req.extensions_mut().insert(RequestId(req_id.clone()));
 
-    let origin = req
-        .headers()
-        .get(header::ORIGIN)
+    let origin_header = req.headers().get(header::ORIGIN);
+    let origin = origin_header
         .and_then(|v| v.to_str().ok())
         .map(str::trim)
         .map(ToString::to_string);
@@ -62,8 +63,8 @@ pub async fn security_pipeline_middleware(
             if origin_allowed {
                 let mut res = Response::new(Body::empty());
                 *res.status_mut() = StatusCode::NO_CONTENT;
-                apply_cors_headers(&mut res, orig);
-                apply_security_headers(&mut res, &req_id, false);
+                apply_cors_headers(&mut res, orig, reading_path);
+                apply_security_headers(&mut res, &req_id, reading_path);
                 return res;
             }
         }
@@ -73,7 +74,7 @@ pub async fn security_pipeline_middleware(
         return res;
     }
 
-    if origin.is_some() && !origin_allowed && is_state_changing(&method) {
+    if origin_header.is_some() && !origin_allowed && (reading_path || is_state_changing(&method)) {
         let mut res = ClientError::forbidden("Cross-origin request rejected.")
             .into_response_with_request_id(&req_id);
         apply_security_headers(&mut res, &req_id, true);
@@ -82,7 +83,11 @@ pub async fn security_pipeline_middleware(
 
     let rate_key = format!(
         "global:{}:{}",
-        req.uri().path(),
+        if reading_path {
+            "/v1/readings"
+        } else {
+            req.uri().path()
+        },
         client_ip_from_headers(req.headers())
     );
     match ports.rate_limiter.check_limit(&rate_key).await {
@@ -91,7 +96,7 @@ pub async fn security_pipeline_middleware(
             let mut res = ClientError::rate_limited().into_response_with_request_id(&req_id);
             if origin_allowed {
                 if let Some(ref orig) = origin {
-                    apply_cors_headers(&mut res, orig);
+                    apply_cors_headers(&mut res, orig, reading_path);
                 }
             }
             apply_security_headers(&mut res, &req_id, true);
@@ -118,7 +123,7 @@ pub async fn security_pipeline_middleware(
                     ClientError::payload_too_large().into_response_with_request_id(&req_id);
                 if origin_allowed {
                     if let Some(ref orig) = origin {
-                        apply_cors_headers(&mut res, orig);
+                        apply_cors_headers(&mut res, orig, reading_path);
                     }
                 }
                 apply_security_headers(&mut res, &req_id, true);
@@ -134,7 +139,7 @@ pub async fn security_pipeline_middleware(
             let mut res = ClientError::payload_too_large().into_response_with_request_id(&req_id);
             if origin_allowed {
                 if let Some(ref orig) = origin {
-                    apply_cors_headers(&mut res, orig);
+                    apply_cors_headers(&mut res, orig, reading_path);
                 }
             }
             apply_security_headers(&mut res, &req_id, true);
@@ -146,12 +151,16 @@ pub async fn security_pipeline_middleware(
     let mut res = next.run(rebuilt).await;
     if origin_allowed {
         if let Some(ref orig) = origin {
-            apply_cors_headers(&mut res, orig);
+            apply_cors_headers(&mut res, orig, reading_path);
         }
     }
     let preserve_cache = res.headers().contains_key(header::CACHE_CONTROL);
-    apply_security_headers(&mut res, &req_id, !preserve_cache);
+    apply_security_headers(&mut res, &req_id, reading_path || !preserve_cache);
     res
+}
+
+fn is_reading_path(path: &str) -> bool {
+    path == "/v1/reading-options" || path == "/v1/readings" || path.starts_with("/v1/readings/")
 }
 
 fn is_state_changing(method: &Method) -> bool {
@@ -161,14 +170,18 @@ fn is_state_changing(method: &Method) -> bool {
     )
 }
 
-fn apply_cors_headers(res: &mut Response, allowed_origin: &str) {
+fn apply_cors_headers(res: &mut Response, allowed_origin: &str, reading_path: bool) {
     let headers = res.headers_mut();
     if let Ok(val) = HeaderValue::from_str(allowed_origin) {
         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, val);
     }
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("GET, POST, OPTIONS"),
+        HeaderValue::from_static(if reading_path {
+            "GET, HEAD, POST, DELETE, OPTIONS"
+        } else {
+            "GET, POST, OPTIONS"
+        }),
     );
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_HEADERS,

@@ -3,8 +3,8 @@ info:
   title: MaeMorKratai Admin API — reading knowledge (DRAFT)
   version: 0.1.0-draft
   description: |
-    **Draft** for Phase 2 plan item 6. Kept apart from `openapi.yaml` v0.3.0, which backend
-    tests pin (`surface.rs`); it moves there (v0.4.0) when SPEC-003 is approved.
+    **Superseded.** Kept as history only (D52). The admin contract for knowledge releases and
+    the owner reading trace view is `openapi.yaml` v0.4.0; do not implement from this draft.
     Data model: [10-reading-master-data](../../context/10-reading-master-data.md).
     Rules: [09-reading-rules-v0](../../context/09-reading-rules-v0.md). Reference engine and
     its test vectors: Engine A (Phase 2 plan item 4, kept with the private evaluation data
