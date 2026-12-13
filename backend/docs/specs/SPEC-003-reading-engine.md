@@ -56,6 +56,7 @@ Graduate the Engine A and knowledge-release work from TODO-003. Customers receiv
 - [D50: Safety policy operation and staged activation](../decisions/D50.md).
 - [D51: SPEC-003b sign-off and complexity](../decisions/D51.md).
 - [D52](../decisions/D52.md)–[D57](../decisions/D57.md): SPEC-003c scope, upload, deletion, trace access, readiness and audit resolutions.
+- [D59](../decisions/D59.md): Owner confirmation of the AI-drafted release `gemini-draft-v0-3`, local and staging only.
 
 ## 4. Behavioral Requirements (EARS Syntax)
 The child specifications define behavior for each slice. Engine A uses rules, and Phase 2 includes free-text intake. D19–D20 and D37–D42 cover routing, safety, usage and privacy. D43–D46 cover confirmation, release freshness, drawing, deletion and authorized replay. D47 and D49 define the customer options, input and HTTP contract. D48 and D50 define the Clef data boundary, staged activation and approved safety inputs.
