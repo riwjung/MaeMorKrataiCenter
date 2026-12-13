@@ -104,8 +104,12 @@ fn seed_sql(
     sql.join(";\n") + ";"
 }
 
+/// Seeds through a SQL file, not `--command`: 120 readings with traces exceed Linux's
+/// 128 KiB limit for one process argument (`Argument list too long` on CI).
 fn seed(db: &D1Local, sql: &[String]) {
-    db.exec(&sql.join("\n"))
+    let path = db.state_dir().join("seed.sql");
+    std::fs::write(&path, sql.join("\n")).expect("write seed SQL");
+    db.exec_file(&path)
         .unwrap_or_else(|e| panic!("seed failed: {e}"));
 }
 
