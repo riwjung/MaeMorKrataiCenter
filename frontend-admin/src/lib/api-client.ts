@@ -25,6 +25,7 @@ export interface ApiClient {
   refresh(): Promise<boolean>;
   me(): Promise<Me>;
   request<T>(method: Method, path: string, body?: unknown): Promise<T>;
+  requestJsonText<T>(method: 'PUT', path: string, json: string): Promise<T>;
   hasToken(): boolean;
   /** Why the last refresh failed (null after a success or before any refresh). */
   lastRefreshError(): ApiError | null;
@@ -44,6 +45,7 @@ async function readError(res: Response): Promise<ApiError> {
     typeof envelope.code === 'string' ? envelope.code : `HTTP_${res.status}`,
     typeof envelope.message === 'string' ? envelope.message : res.statusText,
     typeof envelope.request_id === 'string' ? envelope.request_id : res.headers.get('x-request-id'),
+    envelope.details,
   );
 }
 
@@ -87,7 +89,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return refreshing;
   }
 
-  async function authed(method: Method, path: string, body: unknown, allowRetry: boolean): Promise<Response> {
+  async function authed(method: Method, path: string, body: string | undefined, allowRetry: boolean): Promise<Response> {
     if (token === null && allowRetry) await refresh();
     const headers: Record<string, string> = {};
     if (token !== null) headers.Authorization = `Bearer ${token}`;
@@ -96,7 +98,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       method,
       headers,
       credentials: 'omit',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body,
     });
     if (res.status === 401 && allowRetry) {
       if (await refresh()) return authed(method, path, body, false);
@@ -105,7 +107,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return res;
   }
 
-  async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  async function requestJsonText<T>(method: Method, path: string, body?: string): Promise<T> {
     const res = await authed(method, path, body, true);
     if (!res.ok) throw await readError(res);
     if (res.status === 204) return undefined as T;
@@ -133,8 +135,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }
     },
     refresh,
-    me: () => request<Me>('GET', '/v1/me'),
-    request,
+    me: () => requestJsonText<Me>('GET', '/v1/me'),
+    request: (method, path, body) => requestJsonText(method, path, body === undefined ? undefined : JSON.stringify(body)),
+    requestJsonText,
     hasToken: () => token !== null,
     lastRefreshError: () => refreshError,
   };

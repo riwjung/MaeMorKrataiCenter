@@ -8,6 +8,8 @@
 
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { exerciseReadings } from './e2e-readings.mjs';
+import { exerciseKnowledge } from './e2e-knowledge.mjs';
 
 const APP = (process.env.APP_URL ?? 'http://127.0.0.1:3000').replace(/\/+$/, '');
 const EMAIL = process.env.E2E_EMAIL;
@@ -231,7 +233,12 @@ try {
   page.off('request', onReq);
   check('invalid key is caught in the browser, nothing sent', !sent);
 
-  // 8. Logout ends the session, also after a reload.
+  await exerciseReadings(page, APP);
+  await exerciseKnowledge({
+    page, browser, app: APP, adminEmail: process.env.E2E_ADMIN_EMAIL, adminPassword: process.env.E2E_ADMIN_PASSWORD, check,
+  });
+
+  // Logout ends the session, also after a reload.
   await navigate('/');
   await page.getByRole('button', { name: 'ออกจากระบบ' }).click();
   await page.waitForURL('**/login/');

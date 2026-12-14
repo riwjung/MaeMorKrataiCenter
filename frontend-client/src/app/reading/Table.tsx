@@ -1,7 +1,8 @@
 'use client';
 import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties} from 'react';
 import {createPortal} from 'react-dom';
-import {placedCards, type Card, type DrawSession} from '../../lib/reading';
+import {placedCards, type DrawSession} from '../../lib/reading';
+import {positionLabel, type DrawnCard} from '../../lib/reading-api';
 import {useMasterData} from '../../lib/master-data';
 import {webArt} from '../../lib/motion-lite';
 import {loadReadingMotion, type Motion, type Timeline} from '../../lib/reading-motion';
@@ -9,7 +10,7 @@ import {fanArc, FAN_STEP} from './fan';
 
 import {Back, CardVisual} from './CardVisual';
 import {useMotionActivity} from './Motion';
-export function Face({card}: {card: Card}) {
+export function Face({card}: {card: {name: string; art: string | null}}) {
   // 0 = web-size WebP, 1 = original JPEG, 2 = neither loaded.
   const [attempt, setAttempt] = useState(0);
   const src = card.art && (attempt === 0 ? webArt(card.art) : card.art);
@@ -133,8 +134,8 @@ function DragGhost({drag, ghost, reduced}: {drag: Drag; ghost: React.RefObject<H
   return createPortal(<div ref={ghost} className="ritual-ghost" data-reduced={reduced} aria-hidden="true" style={{width:drag.width,height:drag.height,transform:`translate(${drag.x-drag.grabX}px,${drag.y-drag.grabY}px)`}}><div style={{transform:`rotate(${drag.tilt}deg)`}}><CardVisual still={reduced}/></div></div>, document.body);
 }
 
-export function Table({session, reduced, external, onPick, onRemove, onOpen, onReveal, onSpread}: {session: DrawSession; reduced:boolean; external:boolean; onPick:(id:string, slot?:number)=>void; onRemove:(id:string)=>void; onOpen:(slot:number)=>void; onReveal:()=>void; onSpread:()=>void}) {
-  const {cards, config: {positions}} = useMasterData();
+export function Table({session, drawn, reduced, external, onPick, onRemove, onOpen, onReveal, onSpread}: {session: DrawSession; drawn: DrawnCard[]; reduced:boolean; external:boolean; onPick:(id:string, slot?:number)=>void; onRemove:(id:string)=>void; onOpen:(slot:number)=>void; onReveal:()=>void; onSpread:()=>void}) {
+  const {cards} = useMasterData();
   const [candidate, setCandidate] = useState<string|null>(null);
   const [grid, setGrid] = useState(false);
   const [flight, setFlight] = useState<Flight|null>(null);
@@ -202,10 +203,6 @@ export function Table({session, reduced, external, onPick, onRemove, onOpen, onR
     });
   }
   useEffect(()=>()=>{cancelAnimationFrame(wave.current); endDrag.current?.(); returnAnimation.current?.cancel();},[]);
-  useEffect(()=>{
-    // Only the placed fronts are warmed; face identities remain hidden in the UI.
-    session.slots.forEach(id=>{const card=cards.find(c=>c.id===id);if(card?.art){const image=new Image();image.src=webArt(card.art);}});
-  },[session.slots]);
   useEffect(()=>{
     const cancel = () => {
       endDrag.current?.(); dragging.current = null; press.current = null;
@@ -309,8 +306,9 @@ export function Table({session, reduced, external, onPick, onRemove, onOpen, onR
   }
   return <div ref={root} className={'ritual-table '+(session.phase==='spreading'?'is-spreading':'')+(drag?' is-dragging':'')} data-phase={session.phase} data-motion-active={motionActive}>
     <div className="ritual-slots" aria-label="ไพ่ของคุณ อดีต ปัจจุบัน อนาคต">
-      {positions.map((position,i)=>{
-        const id = session.slots[i]; const card = cards.find(c=>c.id===id); const revealed = session.opened[i];
+      {drawn.map((draw,i)=>{
+        const position = positionLabel[draw.position];
+        const id = session.slots[i]; const card = id ? {name:draw.display_name, art:cards.find(c=>c.id===draw.card_key)?.art ?? null} : null; const revealed = session.opened[i];
         const landing = !!flight && flight.id===id;
         return <div className={'ritual-slot'+(drag&&!id?' is-droppable':'')+(target===i?' is-target':'')} key={position} data-slot={i} data-card-id={id || ''}>
           <span className="ritual-position-number">0{i+1}</span>

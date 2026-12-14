@@ -13,6 +13,7 @@ const NAV = [
   { href: '/card-art/', label: 'ข้อมูลรูปไพ่' },
   { href: '/daily/', label: 'ไพ่รายวัน' },
   { href: '/reading-config/', label: 'ตั้งค่าการดูดวง' },
+  { href: '/knowledge-releases/', label: 'คลังความรู้' },
 ];
 
 /** Header, navigation and the auth gate: pages render only for a signed-in user. */
@@ -39,6 +40,11 @@ export function Shell({ children }: { children: ReactNode }) {
               {item.label}
             </Link>
           ))}
+          {me?.role === 'owner' && (
+            <Link href="/readings/" className={pathname === '/readings/' ? 'active' : undefined}>
+              ที่มาคำทำนาย
+            </Link>
+          )}
         </nav>
         <div className="who">
           <span title={me?.role}>{me?.email}</span>

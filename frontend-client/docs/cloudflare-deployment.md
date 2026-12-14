@@ -98,9 +98,21 @@ is not visible to Cloudflare. Agents must get authorization before pushing.
 | Deploy command | `npx wrangler deploy` |
 | Build watch include path | `frontend-client/*` |
 
-5. Enable non-production branch builds if preview URLs are wanted. Keep the
-   dashboard's default preview command; previews must not deploy to production.
+5. Enable non-production branch builds if preview URLs are wanted. In Builds →
+   Previews Base, set Root directory to `frontend-client` and Build command to
+   `npm run build`. Keep the dashboard's default Preview command.
 6. Save and run the first build. Open its build log and confirm success.
+
+If a PR build reports `ENOENT` for `/opt/buildhome/repo/package.json`, it ran
+from the repository root. Existing Worker Previews have their own copy of the
+build settings. Select the PR's Preview in the Worker and check its build root
+as well as Previews Base. Set the existing Preview's root to `frontend-client`
+before retrying that build. See [Manage Previews](https://developers.cloudflare.com/workers/ci-cd/builds/api-reference/#manage-previews).
+
+The Preview command, `npx wrangler preview`, requires a `previews` block in the
+configuration on the branch being built. `wrangler.jsonc` includes an empty
+block because this Worker uses top-level settings for its assets. See
+[Preview configuration](https://developers.cloudflare.com/workers/previews/configuration/).
 
 The Worker name in the dashboard and `wrangler.jsonc` must match. There are no
 frontend environment variables to copy from Vercel for this static site.

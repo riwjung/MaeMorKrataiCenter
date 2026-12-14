@@ -1,0 +1,89 @@
+// Browser regression for a committed draw whose response is lost. All API responses are synthetic.
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright-core';
+
+const app = new URL(process.env.READING_TEST_URL || 'http://127.0.0.1:3000/reading/');
+if (!['127.0.0.1','localhost'].includes(app.hostname)) throw new Error('Serve the local static export first.');
+const pair = {category:'love', question_type:'direction'};
+const options = {
+  release_generation:1, supported_pairs:[pair], suggestions:[],
+  relationship_statuses:[{key:'single', label:'โสด'}],
+};
+const grant = {intake_id:'i'.repeat(22), bearer:'b'.repeat(43), expires_at:Math.floor(Date.now()/1000) + 600};
+const reading = {
+  id:'r'.repeat(22), release_id:'synthetic', started_at:1, expires_at:2000000000,
+  selection:{...pair, relationship_status:'single'},
+  baseline:{
+    cards:['past','present','future'].map(position => ({position, card_key:position, display_name:'ไพ่ ' + position})),
+    result:{status:'answered', text_th:['ผลทดสอบจาก API']},
+  },
+  expansion:null,
+};
+const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+try {
+  const page = await browser.newPage({reducedMotion:'reduce', viewport:{width:390,height:844}});
+  let firstDraw;
+  let confirms = 0;
+  let expansions = 0;
+  let intakes = 0;
+  await page.route('**/*', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.hostname === 'challenges.cloudflare.com' && url.pathname.endsWith('/api.js')) {
+      return route.fulfill({contentType:'application/javascript', body:
+        "window.turnstile={render:(el,o)=>{o.callback('widget-fixture');return '1'},remove:()=>{}};"});
+    }
+    if (!['localhost','127.0.0.1'].includes(url.hostname)) return route.abort();
+    if (!url.pathname.startsWith('/v1/')) return route.continue();
+    const json = (status, body) => route.fulfill({status, json:body, headers:{'Access-Control-Allow-Origin':app.origin}});
+    if (url.pathname === '/v1/reading-options') return json(200,options);
+    if (url.pathname === '/v1/readings/intake') {
+      intakes++;
+      assert.equal(req.headers()['cf-turnstile-response'],'widget-fixture');
+      assert.deepEqual(req.postDataJSON(), {question_text:'คำถามทดสอบ'});
+      return json(200,{action:'select_again', reason:'select_relationship_status', message:'เลือกสถานะ', options, recommendation:pair, confirmation:grant});
+    }
+    assert.equal(req.headers().authorization,'Bearer ' + grant.bearer);
+    if (url.pathname === '/v1/readings') {
+      confirms++;
+      if (confirms === 1) return json(409,{action:'reconfirm',reason:'release_changed',options:{...options,release_generation:2}});
+      assert.equal(req.postDataJSON().release_generation,2);
+      if (confirms === 2) { firstDraw = req.postData(); return route.abort(); }
+      assert.equal(req.postData(),firstDraw);
+      return json(200,reading);
+    }
+    assert.equal(url.pathname, '/v1/readings/' + reading.id + '/expansion');
+    expansions++;
+    return json(200,{...reading, expansion:{
+      card:{position:'expansion', card_key:'four', display_name:'ใบที่สี่สำหรับทดสอบ'},
+      result:{status:'answered',text_th:['ผลไพ่ขยายจาก API']}, advice_target:'future',
+    }});
+  });
+  await page.goto(app.href);
+  const button = name => page.getByRole('button',{name,exact:true});
+  await page.getByRole('textbox').fill('คำถามทดสอบ');
+  await button('ส่งคำถาม').click();
+  const confirm = button('ยืนยันและเปิดไพ่สามใบ');
+  assert.ok(await confirm.isDisabled());
+  await page.getByLabel('สถานะความสัมพันธ์').selectOption('single');
+  await confirm.click();
+  await page.getByText('ตำรามีการเปลี่ยนแปลง', {exact:false}).waitFor();
+  await page.getByLabel('หมวดและประเภทคำถาม').selectOption('love/direction');
+  await page.getByLabel('สถานะความสัมพันธ์').selectOption('single');
+  await confirm.click();
+  await button('ลองรับไพ่ชุดเดิมอีกครั้ง').click();
+  await button('หยุดสับไพ่').click();
+  await page.getByRole('button',{name:/ดูครบทุกใบ/}).click();
+  for (const card of (await page.locator('[data-deck-id]').all()).slice(0,3)) {
+    await card.focus(); await page.keyboard.press('Enter');
+    await page.getByRole('button',{name:/เลือกใบนี้/}).click();
+  }
+  await page.getByRole('button',{name:/เปิดไพ่ทั้งสามใบ/}).click();
+  await button('อ่านคำทำนาย').click();
+  await page.getByText('ผลทดสอบจาก API',{exact:true}).waitFor();
+  assert.equal(expansions,0);
+  await button('เปิดไพ่ใบที่สี่').click();
+  await page.getByText('ผลไพ่ขยายจาก API',{exact:true}).waitFor();
+  assert.deepEqual([intakes, confirms, expansions],[1,3,1]);
+  console.log('PASS new generation, replay with identical authorization and body, keyboard reveal and explicit expansion');
+} finally { await browser.close(); }

@@ -5,14 +5,16 @@ export class ApiError extends Error {
   readonly code: string;
   readonly requestId: string | null;
   readonly serverMessage: string;
+  readonly details: unknown;
 
-  constructor(status: number, code: string, serverMessage: string, requestId: string | null) {
+  constructor(status: number, code: string, serverMessage: string, requestId: string | null, details?: unknown) {
     super(`${status} ${code}: ${serverMessage}`);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.serverMessage = serverMessage;
     this.requestId = requestId;
+    this.details = details;
   }
 }
 

@@ -139,3 +139,29 @@ td.num, th.num { text-align: right; width: 1%; white-space: nowrap; }
 .meta { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; margin-bottom: 14px; }
 .meta summary { cursor: pointer; font-weight: 600; }
 .meta form { margin-top: 10px; max-width: 640px; }
+
+.knowledge-list-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 12px; }
+.knowledge-list-head h2 { overflow-wrap: anywhere; }
+.knowledge-list-head p, .knowledge-active { margin: 4px 0; }
+.knowledge-active a, .knowledge-table a { overflow-wrap: anywhere; }
+.knowledge-table tbody tr { cursor: auto; }
+.knowledge-back { margin: 0 0 12px; }
+.knowledge-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+.knowledge-card > .knowledge-active { margin-bottom: 12px; }
+.knowledge-counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.knowledge-counts div { border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+.knowledge-counts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.knowledge-issues { padding-inline-start: 24px; overflow-wrap: anywhere; }
+.knowledge-fields { border: 0; padding: 0; margin: 0; min-inline-size: 0; max-width: 580px; }
+.knowledge-fields legend { font-weight: 600; margin-bottom: 8px; }
+.knowledge-fields input[type='file'] { max-width: 100%; }
+.knowledge-groups { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 12px; }
+.knowledge-inline { display: flex; gap: 8px; flex-wrap: wrap; }
+.knowledge-inline select { flex: 1; min-width: min(100%, 210px); }
+.knowledge-dialog { width: min(450px, calc(100% - 32px)); color: var(--ink); background: var(--surface); padding: 20px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+.knowledge-dialog::backdrop { background: #23212b80; }
+
+.trace-values { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+.trace-values dd { margin: 0; overflow-wrap: anywhere; }
+.trace-text { white-space: pre-line; }
+.tabs a[aria-current='page'] { font-weight: 700; }
