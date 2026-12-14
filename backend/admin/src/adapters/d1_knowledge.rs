@@ -37,6 +37,7 @@ fn js_param(param: &Param) -> Result<JsValue, SqlFailure> {
         Param::Text(text) => JsValue::from_str(text),
         Param::Int(value) => JsValue::from_f64(safe_number(*value)?),
         Param::Blob(bytes) => Uint8Array::from(bytes.as_slice()).into(),
+        Param::HexBlob(bytes) => Uint8Array::from(bytes.as_slice()).to_hex().into(),
         Param::Null => JsValue::NULL,
     })
 }

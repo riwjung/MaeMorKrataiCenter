@@ -1,8 +1,6 @@
 use crate::support::{block_on, LocalSql};
 use backend_admin::knowledge::sql::{KnowledgeSql, SqlFailure};
-use backend_knowledge_store::upload_parts::{
-    plan_part_append, plan_seal, sealed_payload_slice, UploadLayout,
-};
+use backend_knowledge_store::upload_parts::{plan_part_append, plan_seal};
 use backend_knowledge_store::upload_validation::{
     plan_record_step, read_record_progress, UploadValidation,
 };
@@ -102,22 +100,29 @@ fn only_complete_transfers_can_be_sealed_and_a_sealed_transfer_cannot_be_changed
     }
     assert!(matches!(seal("owner-2", 101), Err(SqlFailure::Rejected)));
     assert!(matches!(seal("owner-1", 200), Err(SqlFailure::Rejected)));
-    let layout = UploadLayout::new(5, 4).unwrap();
-    let slice = |actor, now, offset| {
-        block_on(sql.batch(vec![
-            sealed_payload_slice("job-1", actor, now, layout, offset).unwrap(),
-        ]))
-        .unwrap()
-        .pop()
-        .unwrap()
+    let slice = |actor, now, limit| {
+        block_on(sql.batch(vec![read_record_progress("job-1", actor, now, limit)]))
+            .unwrap()
+            .pop()
+            .unwrap()
     };
     assert!(slice("owner-1", 101, 2).is_empty());
     seal("owner-1", 101).unwrap();
     assert!(slice("owner-2", 101, 2).is_empty());
     assert!(slice("owner-1", 200, 2).is_empty());
-    assert_eq!(slice("owner-1", 101, 2), [r#"{"part":0,"payload":"6364"}"#]);
-    assert_eq!(slice("owner-1", 101, 4), [r#"{"part":1,"payload":"78"}"#]);
-    assert!(sealed_payload_slice("job-1", "owner-1", 101, layout, 5).is_none());
+    let returned = |limit| {
+        serde_json::from_str::<serde_json::Value>(&slice("owner-1", 101, limit)[0]).unwrap()
+    };
+    assert_eq!(returned(2)["payload"], "6162");
+    sql.db
+        .query("UPDATE knowledge_upload_jobs SET validation_offset=2 WHERE upload_id='job-1'");
+    assert_eq!(returned(4)["payload"], "6364");
+    sql.db
+        .query("UPDATE knowledge_upload_jobs SET validation_offset=4 WHERE upload_id='job-1'");
+    assert_eq!(returned(4)["payload"], "78");
+    sql.db
+        .query("UPDATE knowledge_upload_jobs SET validation_offset=5 WHERE upload_id='job-1'");
+    assert_eq!(returned(4)["payload"], "");
 
     // The route will reconcile a retry from job state. The guarded mutation itself must run once.
     assert!(matches!(seal("owner-1", 101), Err(SqlFailure::Rejected)));
@@ -155,7 +160,7 @@ fn upload_validation_saves_typed_records_and_checkpoint_as_one_guarded_change() 
     block_on(sql.batch(plan_part_append("job-1", "owner-1", 101, 0, raw))).unwrap();
     block_on(sql.batch(plan_seal("job-1", "owner-1", 101))).unwrap();
     let read = |actor, now| {
-        block_on(sql.batch(vec![read_record_progress("job-1", actor, now)]))
+        block_on(sql.batch(vec![read_record_progress("job-1", actor, now, 16)]))
             .unwrap()
             .remove(0)
     };

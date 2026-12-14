@@ -1,11 +1,7 @@
-use backend_engine_a::knowledge::{
-    upload_json::{JsonScanError, MAX_SCAN_EVENTS},
-    Diagnostic, DiagnosticCode,
-};
+use backend_engine_a::knowledge::{upload_json::JsonScanError, Diagnostic, DiagnosticCode};
 use backend_knowledge_store::{
     hex,
     upload_checkpoint::UploadHashError,
-    upload_parts::sealed_payload_slice,
     upload_validation::{
         plan_record_step, read_record_progress, UploadValidation, ValidationError,
     },
@@ -14,7 +10,7 @@ use backend_knowledge_store::{
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{corrupt, one, sql, Job, Payload, Scope, SqlKnowledgeStore};
+use super::{corrupt, one, sql, Job, Scope, SqlKnowledgeStore};
 use crate::{
     error::AppError,
     knowledge::{http_error::diagnostic_code, sql::KnowledgeSql, upload_api::UploadStatus},
@@ -25,7 +21,11 @@ struct Progress {
     checkpoint: u64,
     offset: usize,
     saved: Option<String>,
+    payload: String,
 }
+
+const SCAN_BYTES: usize = 4096;
+const SCAN_EVENTS: usize = 32;
 
 impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
     pub(super) async fn scan_upload(
@@ -34,7 +34,12 @@ impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
         job: Job,
     ) -> Result<UploadStatus, AppError> {
         let rows = self
-            .upload_rows(read_record_progress(scope.id, scope.actor, scope.now))
+            .upload_rows(read_record_progress(
+                scope.id,
+                scope.actor,
+                scope.now,
+                SCAN_BYTES,
+            ))
             .await?;
         let Some(progress) =
             one::<Progress>(&rows)?.filter(|progress| progress.checkpoint == job.checkpoint)
@@ -51,14 +56,7 @@ impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
             None => return Err(corrupt()),
         }
         .map_err(|_| corrupt())?;
-        let slice = sealed_payload_slice(
-            scope.id,
-            scope.actor,
-            scope.now,
-            job.layout()?,
-            progress.offset,
-        );
-        let Some(stmt) = slice else {
+        if progress.offset == job.payload_bytes {
             let digest = hex::decode_digest(&job.digest).ok_or_else(corrupt)?;
             return match parser.finish(digest, &job.release_id) {
                 Ok(()) => {
@@ -67,17 +65,9 @@ impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
                 }
                 Err(error) => self.fail_scan(scope, &job, error).await,
             };
-        };
-        let bytes: Option<Payload> = one(&self.upload_rows(stmt).await?)?;
-        let Some(bytes) = bytes else {
-            let current = self.upload_job(scope).await?;
-            if current.checkpoint != job.checkpoint {
-                return current.status();
-            }
-            return Err(corrupt());
-        };
-        let bytes = hex::decode(&bytes.payload).ok_or_else(corrupt)?;
-        let step = match parser.advance(progress.offset, &bytes, MAX_SCAN_EVENTS) {
+        }
+        let bytes = hex::decode(&progress.payload).ok_or_else(corrupt)?;
+        let step = match parser.advance(progress.offset, &bytes, SCAN_EVENTS) {
             Ok(step) => step,
             Err(error) => return self.fail_scan(scope, &job, error).await,
         };

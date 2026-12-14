@@ -1,5 +1,5 @@
 use super::{UploadValidation, ValidationError, ValidationStep};
-use crate::{guard, hex, Param, Stmt};
+use crate::{guard, Param, Stmt};
 use backend_engine_a::knowledge::upload_records::Section;
 use serde::Serialize;
 use serde_json::Value;
@@ -38,10 +38,12 @@ WHERE upload_id = ?1";
 const READ_PROGRESS: &str = "
 SELECT json_object('checkpoint', job.checkpoint, 'offset', job.validation_offset,
     'saved', CASE WHEN job.validation_state IS NOT NULL THEN hex(job.validation_state) END,
-    'total', job.payload_bytes, 'part_bytes', job.part_bytes, 'release_id', job.release_id,
-    'digest', hex(job.payload_digest)) AS row_json
+    'payload', hex(substr(part.payload, job.validation_offset % job.part_bytes + 1,
+        CAST(?4 AS INTEGER)))) AS row_json
 FROM knowledge_upload_jobs AS job
 JOIN users AS actor ON actor.id = job.actor_user_id
+LEFT JOIN knowledge_upload_parts AS part ON part.upload_id = job.upload_id
+  AND part.part = job.validation_offset / job.part_bytes
 WHERE job.upload_id = ?1
   AND job.actor_user_id = ?2
   AND actor.is_active = 1 AND actor.role IN ('admin', 'owner')
@@ -58,8 +60,10 @@ struct PrivateRecord<'a> {
 }
 
 /// The result is private to the server and must not be used as the public job status.
-pub fn read_record_progress(upload_id: &str, actor: &str, now: i64) -> Stmt {
-    Stmt::new(READ_PROGRESS, job_scope(upload_id, actor, now))
+pub fn read_record_progress(upload_id: &str, actor: &str, now: i64, slice_bytes: usize) -> Stmt {
+    let mut scope = job_scope(upload_id, actor, now);
+    scope.push(Param::Int(slice_bytes.min(super::MAX_SCAN_BYTES) as i64));
+    Stmt::new(READ_PROGRESS, scope)
 }
 
 /// Persist exactly one typed step along with its resulting parser and digest state.
@@ -105,10 +109,10 @@ pub fn plan_record_step(
             ],
         ));
     }
-    let saved = hex::encode(&validation.checkpoint()?);
+    let saved = validation.checkpoint()?;
     changes.push(Stmt::new(
         SAVE_PROGRESS,
-        vec![job, Param::Int(end as i64), Param::Text(saved)],
+        vec![job, Param::Int(end as i64), Param::HexBlob(saved)],
     ));
     Ok(guard::guarded(
         Stmt::new(RECORD_STEP_GUARD, params),

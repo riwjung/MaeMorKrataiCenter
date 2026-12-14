@@ -186,6 +186,22 @@ impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
         .ok_or_else(upload_not_found)
     }
 
+    async fn write_upload_batch(
+        &self,
+        scope: Scope<'_>,
+        mut stmts: Vec<Stmt>,
+    ) -> Result<Option<Job>, AppError> {
+        stmts.push(sql::jobs(scope.actor, scope.now, Some(scope.id), None));
+        match self.sql().batch(stmts).await {
+            Ok(mut sets) => {
+                let rows = sets.pop().ok_or_else(corrupt)?;
+                Ok(Some(one(&rows)?.ok_or_else(corrupt)?))
+            }
+            Err(SqlFailure::Rejected) => Ok(None),
+            Err(other) => Err(api_sql_error(other)),
+        }
+    }
+
     async fn upload_key(&self, ctx: &WriteCtx, key: &str) -> Result<Option<Job>, AppError> {
         one(&self
             .upload_rows(sql::jobs(&ctx.actor_user_id, now(ctx), None, Some(key)))
@@ -198,20 +214,17 @@ impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
         expected: &Job,
         stmts: Vec<Stmt>,
     ) -> Result<UploadStatus, AppError> {
-        match self.sql().batch(stmts).await {
-            Ok(_) => self.upload_job(scope).await?.status(),
-            Err(SqlFailure::Rejected) => {
-                let current = self.upload_job(scope).await?;
-                if current.checkpoint != expected.checkpoint
-                    || current.next_part != expected.next_part
-                    || current.state_name() != expected.state_name()
-                {
-                    return current.status();
-                }
-                Err(current.conflict("Upload or release changed during the request."))
-            }
-            Err(other) => Err(api_sql_error(other)),
+        if let Some(job) = self.write_upload_batch(scope, stmts).await? {
+            return job.status();
         }
+        let current = self.upload_job(scope).await?;
+        if current.checkpoint != expected.checkpoint
+            || current.next_part != expected.next_part
+            || current.state != expected.state
+        {
+            return current.status();
+        }
+        Err(current.conflict("Upload or release changed during the request."))
     }
 
     async fn upload_target(&self, id: &ReleaseId) -> Result<Option<Header>, AppError> {
@@ -310,6 +323,13 @@ impl<P: KnowledgeSql> UploadJobs for SqlKnowledgeStore<P> {
             return Err(AppError::payload_too_large());
         }
         let scope = Scope::new(ctx, id);
+        // The existing guard checks the current part, its size, owner and expiry atomically.
+        if index < UPLOAD_MAX_BYTES {
+            let append = plan_part_append(id, scope.actor, scope.now, index, &bytes);
+            if let Some(job) = self.write_upload_batch(scope, append).await? {
+                return job.status();
+            }
+        }
         let job = self.upload_job(scope).await?;
         match job.state {
             UploadState::Committed => return job.status(),
@@ -327,33 +347,8 @@ impl<P: KnowledgeSql> UploadJobs for SqlKnowledgeStore<P> {
         };
         match job.progress()?.accept(index, &bytes, stored.as_deref()) {
             Ok(AcceptPart::Replay) => job.status(),
-            Ok(AcceptPart::Append { .. }) => {
-                let changes = plan_part_append(id, scope.actor, scope.now, index, &bytes);
-                match self.sql().batch(changes).await {
-                    Ok(_) => return self.upload_job(scope).await?.status(),
-                    Err(SqlFailure::Rejected) => {}
-                    Err(other) => return Err(api_sql_error(other)),
-                }
-                let current = self.upload_job(scope).await?;
-                if matches!(current.state, UploadState::Committed) {
-                    return current.status();
-                }
-                if matches!(current.state, UploadState::Cancelled | UploadState::Failed) {
-                    return Err(current.conflict("Upload is no longer accepting parts."));
-                }
-                let row: Option<Payload> =
-                    one(&self.upload_rows(sql::read_part(scope, index)).await?)?;
-                if row
-                    .as_ref()
-                    .and_then(|part| hex::decode(&part.payload))
-                    .as_deref()
-                    == Some(bytes.as_slice())
-                {
-                    return current.status();
-                }
-                Err(current.conflict("Upload part does not match current progress."))
-            }
-            Err(PartError::DifferentReplay | PartError::UnexpectedIndex { .. }) => {
+            Ok(AcceptPart::Append { .. })
+            | Err(PartError::DifferentReplay | PartError::UnexpectedIndex { .. }) => {
                 Err(job.conflict("Upload part does not match current progress."))
             }
             Err(PartError::WrongLength { expected }) => Err(AppError::validation_failed(

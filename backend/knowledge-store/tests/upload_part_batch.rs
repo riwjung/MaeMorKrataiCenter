@@ -1,4 +1,5 @@
 use backend_knowledge_store::upload_parts::plan_part_append;
+use backend_knowledge_store::Param;
 
 #[test]
 fn append_plan_guards_identity_expiry_state_and_order_before_changes() {
@@ -18,6 +19,8 @@ fn append_plan_guards_identity_expiry_state_and_order_before_changes() {
     assert!(statements[1]
         .sql
         .contains("INSERT INTO knowledge_upload_parts"));
+    assert!(statements[1].sql.contains("unhex(?3)"));
+    assert_eq!(statements[1].params[2], Param::HexBlob(b"data".to_vec()));
     assert!(statements[2].sql.contains("next_part = next_part + 1"));
     assert!(statements[3]
         .sql

@@ -23,7 +23,7 @@ WITH candidates AS (
       AND actor.is_active = 1 AND actor.role IN ('admin','owner')
       AND job.state = 'validating' AND job.checkpoint = CAST(?4 AS INTEGER)
       AND r.is_catalog = CAST(?5 AS INTEGER) AND r.ordinal > CAST(?6 AS INTEGER)
-    ORDER BY r.ordinal LIMIT 8
+    ORDER BY r.ordinal LIMIT 4
 ), bounded AS (
     SELECT *, sum(length(CAST(record_json AS BLOB))) OVER (ORDER BY ordinal) AS work_bytes,
               row_number() OVER (ORDER BY ordinal) AS work_row
@@ -33,7 +33,7 @@ WITH candidates AS (
     FROM bounded AS r LEFT JOIN knowledge_upload_records AS parent
       ON r.text_index >= 0 AND parent.upload_id = r.upload_id
         AND parent.section = r.section AND parent.record_index = r.record_index AND parent.text_index = -1
-    WHERE r.work_row = 1 OR r.work_bytes <= 8192
+    WHERE r.work_row = 1 OR r.work_bytes <= 4096
 ), facts AS (
     SELECT *,
       json_extract(coalesce(parent_json, record_json),'$.card_key') AS card_key,

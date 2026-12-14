@@ -130,7 +130,7 @@ VALUES (1, EXISTS (
 
 const INSERT_PART: &str = "
 INSERT INTO knowledge_upload_parts (upload_id, part, payload)
-VALUES (?1, CAST(?2 AS INTEGER), ?3)";
+VALUES (?1, CAST(?2 AS INTEGER), unhex(?3))";
 
 const ADVANCE_PART: &str = "
 UPDATE knowledge_upload_jobs SET next_part = next_part + 1 WHERE upload_id = ?1";
@@ -159,7 +159,7 @@ pub fn plan_part_append(
     let changes = vec![
         Stmt::new(
             INSERT_PART,
-            vec![job.clone(), index, Param::Blob(payload.to_vec())],
+            vec![job.clone(), index, Param::HexBlob(payload.to_vec())],
         ),
         Stmt::new(ADVANCE_PART, vec![job]),
     ];
@@ -196,47 +196,4 @@ pub fn plan_seal(upload_id: &str, actor: &str, unix_secs: i64) -> Vec<Stmt> {
         ],
     );
     guard::guarded(guard, vec![Stmt::new(SEAL_TRANSFER, vec![job])], None)
-}
-
-const READ_SEALED_SLICE: &str = "
-SELECT json_object('part', part.part, 'payload', hex(substr(part.payload, CAST(?5 AS INTEGER)))) AS row_json
-FROM knowledge_upload_jobs AS job
-JOIN users AS actor ON actor.id = job.actor_user_id
-JOIN knowledge_upload_parts AS part ON part.upload_id = job.upload_id
-WHERE job.upload_id = ?1
-  AND job.actor_user_id = ?2
-  AND actor.is_active = 1 AND actor.role IN ('admin', 'owner')
-  AND job.expires_at > CAST(?3 AS INTEGER)
-  AND job.state = 'validating'
-  AND part.part = CAST(?4 AS INTEGER)
-  AND job.payload_bytes = CAST(?6 AS INTEGER)
-  AND job.part_bytes = CAST(?7 AS INTEGER)";
-
-/// Reads the remainder of the part at the saved validation offset. An offset at
-/// or beyond the end has no part to read.
-pub fn sealed_payload_slice(
-    upload_id: &str,
-    actor: &str,
-    unix_secs: i64,
-    layout: UploadLayout,
-    offset: usize,
-) -> Option<Stmt> {
-    if offset >= layout.bytes {
-        return None;
-    }
-    let part = offset / layout.part_bytes;
-    let sqlite_start = offset % layout.part_bytes + 1;
-    // The layout bounds these counts to at most the 2 MiB file cap.
-    Some(Stmt::new(
-        READ_SEALED_SLICE,
-        vec![
-            Param::Text(upload_id.to_owned()),
-            Param::Text(actor.to_owned()),
-            Param::Int(unix_secs),
-            Param::Int(part as i64),
-            Param::Int(sqlite_start as i64),
-            Param::Int(layout.bytes as i64),
-            Param::Int(layout.part_bytes as i64),
-        ],
-    ))
 }
