@@ -43,7 +43,26 @@ The owner approved temporary Tracing. The commit ran on version `5068404b-8e9f-4
 
 The admin Wasm Worker verifies ES256 signatures with Web Crypto. Requests still resolve the current JWKS, verify JWT claims, and look up account status and role. The normal part append returns progress in the guarded D1 batch that writes the bytes. SQL binds upload parts and parser checkpoints as hex text that D1 decodes into BLOBs. Scanner steps read the saved checkpoint and next slice together, with at most 4 KiB and 32 events per request. Semantic pages consider up to four records and 4 KiB, and always allow one supported record. Checkpoint and stored part formats stay compatible with existing upload jobs.
 
-An isolated before-and-after Workerd smoke used the same 2 MiB staging fixture and verified every stored byte, one upload audit after commit replay, a tampered signature returning 401, and a disabled account returning 403. Total local Workerd process CPU, including local D1, was 4.46 s before and 1.99 s after for the same 256 transfer requests. Validation used 13.13 s across 629 requests before and 11.49 s across 1,323 requests after. Average local CPU per validation request fell from 20.9 ms to 8.7 ms. This local average does not establish the maximum CPU per request on Cloudflare. The crate suites passed 491 tests, the targeted local D1 suites passed 10, and the Wasm build and Clippy checks passed. The code changes remain local and need a new staging measurement with the same fixture.
+An isolated before-and-after Workerd smoke used the same 2 MiB staging fixture and verified every stored byte, one upload audit after commit replay, a tampered signature returning 401, and a disabled account returning 403. Total local Workerd process CPU, including local D1, was 4.46 s before and 1.99 s after for the same 256 transfer requests. Validation used 13.13 s across 629 requests before and 11.49 s across 1,323 requests after. Average local CPU per validation request fell from 20.9 ms to 8.7 ms. This local average does not establish the maximum CPU per request on Cloudflare. The crate suites passed 491 tests, the targeted local D1 suites passed 10, and the Wasm build and Clippy checks passed.
+
+At 20:34 ICT on 2026-12-14, pushed commit `4f55df0` to draft PR #9 and deployed Admin Worker staging version `43e3af4c-a7f2-48a5-877d-c49e9e288559` at 100%. D1 had no pending migrations. Post-deploy probes returned 200 for JWKS, 401 for unauthenticated uploads, and 204 for the admin frontend CORS preflight. The authenticated 2 MiB staging CPU rerun remains pending.
+
+### SPEC-003d second local CPU comparison, 2026-12-14
+
+The local admin Worker builds only the upload routes for requests under the uploads prefix, with the same middleware and per-request authorization. Each scanner step reads job metadata and the matching private checkpoint in one D1 batch. The normal semantic page relies on the existing identity primary key in the guarded transaction. A rejected write checks current progress before looking up duplicates for diagnostics. No migration, API or checkpoint format changed.
+
+The same synthetic 2 MiB Thai fixture ran sequentially on the release Wasm from `4f55df0` and the local changes. Measurements below are CPU deltas for the local Workerd processes around each HTTP request, including local D1. They include negative controls and retries. An earlier comparison under concurrent test load showed higher CPU usage. Neither comparison measures Cloudflare Worker CPU in isolation.
+
+| Local operation | Requests | Mean ms before / after | Max ms before / after | Over 10 ms before / after |
+|---|---:|---:|---:|---:|
+| Send parts | 256 | 5.53 / 5.15 | 12.09 / 11.75 | 5 / 3 |
+| Validation steps | 1,323 | 6.92 / 6.00 | 70.62 / 24.64 | 82 / 45 |
+| Commit and retry | 2 | 22.74 / 18.59 | 40.82 / 33.08 | 1 / 1 |
+| All measured upload requests, including status, start, seal and part retries | 1,629 | | | 97 / 54 |
+
+Both versions preserved all bytes across 64 chunks with one upload audit after replay. An altered JWT returned 401 and a disabled account returned 403. Workspace tests passed (650), along with formatting, host and Wasm Clippy, and the release Worker build. All 11 focused local D1 tests passed, including one rerun after local storage ran out of space during the concurrent build. Duplicate identities within and across pages left the rejected page uncommitted.
+
+These changes are local. Repeat the authenticated synthetic staging measurement after an authorized admin deployment. Check individual Worker CPU values and the final D1 write span before deciding on further tuning. The Free gate remains open and Gemini stays private.
 
 - **Project Status**: `IDLE (SPEC-003c verified locally 2026-12-13: /gb-verify PASS, OWASP A01-A10 no high or critical finding, plans archived; not committed, not deployed)` · SPEC-002b admin write verified 2026-11-30 (`/gb-verify` PASS, OWASP A01–A10 PASS, plans archived), pushed (`ff6e2fd`, CI green on `20935ac`) and deployed to staging 2026-11-30 (client `b5cf161f`); staging owner checks pass · SPEC-002a verified and deployed to staging 2026-11-26 (admin `7de18622`, client `691103c7`); D13 checks pass; miss CPU above the 10 ms target, accepted for now (D14)
 - **Last Updated**: 2026-12-12 (SPEC-003c plan audit ALIGNED; SPEC-003b verified locally and transferred for Claude Code continuation).

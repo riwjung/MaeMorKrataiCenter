@@ -2,9 +2,7 @@ use backend_engine_a::knowledge::{upload_json::JsonScanError, Diagnostic, Diagno
 use backend_knowledge_store::{
     hex,
     upload_checkpoint::UploadHashError,
-    upload_validation::{
-        plan_record_step, read_record_progress, UploadValidation, ValidationError,
-    },
+    upload_validation::{plan_record_step, UploadValidation, ValidationError},
     Param, Stmt,
 };
 use serde::Deserialize;
@@ -24,7 +22,7 @@ struct Progress {
     payload: String,
 }
 
-const SCAN_BYTES: usize = 4096;
+pub(super) const SCAN_BYTES: usize = 4096;
 const SCAN_EVENTS: usize = 32;
 
 impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
@@ -32,20 +30,11 @@ impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
         &self,
         scope: Scope<'_>,
         job: Job,
+        rows: &[String],
     ) -> Result<UploadStatus, AppError> {
-        let rows = self
-            .upload_rows(read_record_progress(
-                scope.id,
-                scope.actor,
-                scope.now,
-                SCAN_BYTES,
-            ))
-            .await?;
-        let Some(progress) =
-            one::<Progress>(&rows)?.filter(|progress| progress.checkpoint == job.checkpoint)
-        else {
-            return self.upload_job(scope).await?.status();
-        };
+        let progress = one::<Progress>(rows)?
+            .filter(|progress| progress.checkpoint == job.checkpoint)
+            .ok_or_else(corrupt)?;
         let mut parser = match progress.saved {
             None if progress.offset == 0 => UploadValidation::new(job.payload_bytes),
             Some(saved) => UploadValidation::resume(

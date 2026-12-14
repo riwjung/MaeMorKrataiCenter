@@ -12,6 +12,7 @@ use backend_knowledge_store::{
         TRANSFER_PART_MAX_BYTES,
     },
     upload_promotion::plan_promotion,
+    upload_validation::read_record_progress,
     Header, ReleaseState, Stmt, StoreError,
 };
 use serde::{de::DeserializeOwned, Deserialize};
@@ -174,9 +175,20 @@ fn one<T: DeserializeOwned>(rows: &[String]) -> Result<Option<T>, AppError> {
 
 impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
     async fn upload_rows(&self, stmt: Stmt) -> Result<Vec<String>, AppError> {
-        let result = self.sql().batch(vec![stmt]).await.map_err(api_sql_error)?;
-        let [rows] = <[Vec<String>; 1]>::try_from(result).map_err(|_| corrupt())?;
+        let [rows] = self.upload_read_batch([stmt]).await?;
         Ok(rows)
+    }
+
+    async fn upload_read_batch<const N: usize>(
+        &self,
+        stmts: [Stmt; N],
+    ) -> Result<[Vec<String>; N], AppError> {
+        self.sql()
+            .batch(stmts.into())
+            .await
+            .map_err(api_sql_error)?
+            .try_into()
+            .map_err(|_| corrupt())
     }
 
     async fn upload_job(&self, scope: Scope<'_>) -> Result<Job, AppError> {
@@ -380,7 +392,21 @@ impl<P: KnowledgeSql> UploadJobs for SqlKnowledgeStore<P> {
         checkpoint: u64,
     ) -> Result<UploadStatus, AppError> {
         let scope = Scope::new(ctx, id);
-        let job = self.upload_job(scope).await?;
+        // Read the status and private scanner input from one D1 snapshot.
+        // Only a matching scan checkpoint can return payload bytes.
+        let [jobs, scan] = self
+            .upload_read_batch([
+                sql::jobs(scope.actor, scope.now, Some(scope.id), None),
+                read_record_progress(
+                    scope.id,
+                    scope.actor,
+                    scope.now,
+                    scan::SCAN_BYTES,
+                    checkpoint as i64,
+                ),
+            ])
+            .await?;
+        let job: Job = one(&jobs)?.ok_or_else(upload_not_found)?;
         if checkpoint < job.checkpoint {
             return job.status();
         }
@@ -389,7 +415,9 @@ impl<P: KnowledgeSql> UploadJobs for SqlKnowledgeStore<P> {
         }
         match job.state {
             UploadState::Receiving => Err(job.conflict("Seal the upload before validation.")),
-            UploadState::Validating if job.phase == "scan" => self.scan_upload(scope, job).await,
+            UploadState::Validating if job.phase == "scan" => {
+                self.scan_upload(scope, job, &scan).await
+            }
             UploadState::Validating => self.validate_upload_records(scope, job).await,
             UploadState::Verified => {
                 let revision = job.target_revision.map_or(1, |rev| rev + 1);

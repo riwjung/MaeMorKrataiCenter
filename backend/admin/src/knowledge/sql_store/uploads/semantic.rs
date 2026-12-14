@@ -172,6 +172,16 @@ impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
             }
         }
 
+        // The primary key checks identity uniqueness in the guarded write.
+        // Only a rejected page needs a second read to locate a duplicate.
+        let stmts = semantic_step(scope, &job, last, &checked)?;
+        if let Some(updated) = self.write_upload_batch(scope, stmts).await? {
+            return updated.status();
+        }
+        let current = self.upload_job(scope).await?;
+        if current.checkpoint != job.checkpoint || current.state != job.state {
+            return current.status();
+        }
         let names = checked
             .iter()
             .map(|row| row.record.as_str())
@@ -193,8 +203,7 @@ impl<P: KnowledgeSql> SqlKnowledgeStore<P> {
             }
         }
 
-        let stmts = semantic_step(scope, &job, last, &checked)?;
-        self.upload_change(scope, &job, stmts).await
+        Err(current.conflict("Upload or release changed during the request."))
     }
 }
 

@@ -50,8 +50,8 @@ pub async fn fallback_method_not_allowed(Extension(req_id): Extension<RequestId>
 #[cfg(test)]
 mod tests {
     use crate::adapters::memory::MemoryStore;
-    use crate::build_router;
     use crate::config::Environment;
+    use crate::router_for_path;
     use axum::body::Body;
     use axum::http::{header, Method, Request, StatusCode};
     use axum::Router;
@@ -78,8 +78,9 @@ mod tests {
         }
     }
 
-    fn app() -> Router {
-        build_router(
+    fn app(path: &str) -> Router {
+        router_for_path(
+            path,
             MemoryStore::new("pepper", "a2VrLWZvci10ZXN0cw==").into_ports(Environment::Staging),
         )
     }
@@ -94,7 +95,7 @@ mod tests {
             if let Some(origin) = origin {
                 builder = builder.header(header::ORIGIN, origin);
             }
-            let res = app()
+            let res = app(path)
                 .oneshot(builder.body(Body::empty()).unwrap())
                 .await
                 .unwrap();
@@ -106,6 +107,43 @@ mod tests {
             let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
             (status, headers, body)
         })
+    }
+
+    #[test]
+    fn upload_dispatch_keeps_auth_cors_and_fallbacks() {
+        let origin = "https://admin.maemorkratai.test";
+        let path = "/v1/admin/knowledge/uploads/job/parts/0";
+        for (method, path, expected) in [
+            (
+                Method::GET,
+                "/v1/admin/knowledge/uploads",
+                StatusCode::UNAUTHORIZED,
+            ),
+            (Method::PUT, path, StatusCode::UNAUTHORIZED),
+            (
+                Method::POST,
+                "/v1/admin/knowledge/uploads/job/advance",
+                StatusCode::UNAUTHORIZED,
+            ),
+            (Method::OPTIONS, path, StatusCode::NO_CONTENT),
+            (Method::GET, path, StatusCode::METHOD_NOT_ALLOWED),
+            (
+                Method::GET,
+                "/v1/admin/knowledge/uploads/job/unknown",
+                StatusCode::NOT_FOUND,
+            ),
+        ] {
+            let (status, headers, _) = call(method, path, Some(origin));
+            assert_eq!(status, expected);
+            assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], origin);
+            if expected != StatusCode::NO_CONTENT {
+                assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+            }
+        }
+        assert_eq!(
+            call(Method::PUT, path, Some("https://evil.example")).0,
+            StatusCode::FORBIDDEN
+        );
     }
 
     #[test]

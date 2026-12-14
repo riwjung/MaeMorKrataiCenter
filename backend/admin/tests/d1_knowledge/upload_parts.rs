@@ -101,7 +101,7 @@ fn only_complete_transfers_can_be_sealed_and_a_sealed_transfer_cannot_be_changed
     assert!(matches!(seal("owner-2", 101), Err(SqlFailure::Rejected)));
     assert!(matches!(seal("owner-1", 200), Err(SqlFailure::Rejected)));
     let slice = |actor, now, limit| {
-        block_on(sql.batch(vec![read_record_progress("job-1", actor, now, limit)]))
+        block_on(sql.batch(vec![read_record_progress("job-1", actor, now, limit, 0)]))
             .unwrap()
             .pop()
             .unwrap()
@@ -159,13 +159,17 @@ fn upload_validation_saves_typed_records_and_checkpoint_as_one_guarded_change() 
     ));
     block_on(sql.batch(plan_part_append("job-1", "owner-1", 101, 0, raw))).unwrap();
     block_on(sql.batch(plan_seal("job-1", "owner-1", 101))).unwrap();
-    let read = |actor, now| {
-        block_on(sql.batch(vec![read_record_progress("job-1", actor, now, 16)]))
-            .unwrap()
-            .remove(0)
+    let read = |actor, now, checkpoint| {
+        block_on(sql.batch(vec![read_record_progress(
+            "job-1", actor, now, 16, checkpoint,
+        )]))
+        .unwrap()
+        .remove(0)
     };
-    let progress = || serde_json::from_str::<serde_json::Value>(&read("owner-1", 101)[0]).unwrap();
-    assert!(progress()["saved"].is_null());
+    let progress = |checkpoint| {
+        serde_json::from_str::<serde_json::Value>(&read("owner-1", 101, checkpoint)[0]).unwrap()
+    };
+    assert!(progress(0)["saved"].is_null());
     let mut validation = UploadValidation::new(raw.len()).unwrap();
     let at = 55;
     let step = validation.advance(0, &raw[..at], 64).unwrap();
@@ -186,11 +190,12 @@ fn upload_validation_saves_typed_records_and_checkpoint_as_one_guarded_change() 
         plan("owner-1", 101, 0, &validation, &step),
         Err(SqlFailure::Rejected)
     ));
-    assert!(read("other", 101).is_empty());
-    assert!(read("owner-1", 200).is_empty());
+    assert!(read("other", 101, 1).is_empty());
+    assert!(read("owner-1", 200, 1).is_empty());
     assert_eq!(sql.db.count("knowledge_upload_records"), 2);
 
-    let saved = progress();
+    assert!(read("owner-1", 101, 0).is_empty());
+    let saved = progress(1);
     let saved_hex = saved["saved"].as_str().unwrap();
     let checkpoint: Vec<u8> = (0..saved_hex.len())
         .step_by(2)
@@ -203,15 +208,15 @@ fn upload_validation_saves_typed_records_and_checkpoint_as_one_guarded_change() 
     sql.db
         .query("INSERT INTO knowledge_upload_records (upload_id,section,record_index,text_index,ordinal,record_json) VALUES ('job-1','cards',0,-1,99,'{}')");
     assert!(plan("owner-1", 101, 1, &validation, &step).is_err());
-    assert_eq!(progress(), saved);
+    assert_eq!(progress(1), saved);
     sql.db
         .query("DELETE FROM knowledge_upload_records WHERE section = 'cards'");
     plan("owner-1", 101, 1, &validation, &step).unwrap();
     validation
         .finish(digest, &"draft-1".parse().unwrap())
         .unwrap();
-    assert_eq!(progress()["checkpoint"], 2);
-    assert_eq!(progress()["offset"], raw.len());
+    assert_eq!(progress(2)["checkpoint"], 2);
+    assert_eq!(progress(2)["offset"], raw.len());
     assert_eq!(sql.db.query("SELECT json_extract(record_json, '$.display_name') AS name FROM knowledge_upload_records WHERE section = 'cards'")[0]["name"], "ไพ่ 🌙");
     assert_eq!(sql.db.count("knowledge_releases"), 0);
     assert_eq!(sql.db.count("audit_events"), 0);

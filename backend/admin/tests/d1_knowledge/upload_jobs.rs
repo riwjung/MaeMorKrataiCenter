@@ -7,6 +7,7 @@ use backend_admin::{
     master_data::write::WriteCtx,
 };
 use sha2::{Digest, Sha256};
+use std::sync::atomic::Ordering;
 
 fn start_input(id: &str, raw: &[u8]) -> StartUpload {
     StartUpload {
@@ -79,7 +80,20 @@ fn upload_jobs_validate_forward_refs_and_publish_one_draft_receipt() {
         );
 
         let status = deliver(&store, &ctx, job, &raw).await;
-        let verified = terminal_validation(&store, &ctx, status).await;
+        let before = store.sql().batches.load(Ordering::Relaxed);
+        let first = store
+            .advance(&ctx, &status.upload_id, status.checkpoint)
+            .await
+            .unwrap();
+        assert_eq!(store.sql().batches.load(Ordering::Relaxed) - before, 2);
+        assert_eq!(
+            store
+                .advance(&ctx, &status.upload_id, status.checkpoint)
+                .await
+                .unwrap(),
+            first
+        );
+        let verified = terminal_validation(&store, &ctx, first).await;
         assert_eq!(verified.state, UploadState::Verified);
         assert_eq!(db.count("knowledge_releases"), 0);
         assert_eq!(db.count("audit_events"), 0);
@@ -157,6 +171,38 @@ fn upload_jobs_invalid_references_and_wrong_digest_never_create_drafts() {
         let failed = terminal_validation(&store, &ctx, status).await;
         assert_eq!(failed.state, UploadState::Failed);
         assert_eq!(failed.diagnostics[0].field, "sha256");
+        assert_eq!(db.count("knowledge_releases"), 0);
+        assert_eq!(db.count("audit_events"), 0);
+    });
+}
+
+#[test]
+#[ignore = "needs pinned Wrangler and local D1"]
+fn upload_duplicate_identity_within_and_across_pages_never_advances_the_failed_page() {
+    let store = store("knowledge_upload_duplicate_pages");
+    let db = &store.sql().db;
+    db.query("INSERT INTO users VALUES ('staff-1','staff@example.test','hash','admin',1,0,0)");
+    let ctx = staff();
+    block_on(async {
+        for (id, keys, saved) in [
+            ("same", vec!["a", "a"], 0),
+            ("later", vec!["a", "b", "c", "d", "e", "a"], 4),
+        ] {
+            let cards = keys
+                .into_iter()
+                .map(|key| serde_json::json!({"card_key":key}))
+                .collect::<Vec<_>>();
+            let raw = serde_json::to_vec(
+                &serde_json::json!({"schema_version":1,"release_id":id,"cards":cards}),
+            )
+            .unwrap();
+            let job = store.start(&ctx, start_input(id, &raw)).await.unwrap();
+            let sealed = deliver(&store, &ctx, job, &raw).await;
+            let failed = terminal_validation(&store, &ctx, sealed).await;
+            assert_eq!(failed.state, UploadState::Failed);
+            assert_eq!(failed.diagnostics[0].code, "duplicate_key");
+            assert_eq!(db.count("knowledge_upload_identities"), saved);
+        }
         assert_eq!(db.count("knowledge_releases"), 0);
         assert_eq!(db.count("audit_events"), 0);
     });

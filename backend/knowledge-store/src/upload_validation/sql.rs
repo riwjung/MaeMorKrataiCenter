@@ -49,7 +49,8 @@ WHERE job.upload_id = ?1
   AND actor.is_active = 1 AND actor.role IN ('admin', 'owner')
   AND job.expires_at > CAST(?3 AS INTEGER)
   AND job.state = 'validating'
-  AND job.semantic_phase = 'scan'";
+  AND job.semantic_phase = 'scan'
+  AND job.checkpoint = CAST(?5 AS INTEGER)";
 
 #[derive(Serialize)]
 struct PrivateRecord<'a> {
@@ -60,9 +61,16 @@ struct PrivateRecord<'a> {
 }
 
 /// The result is private to the server and must not be used as the public job status.
-pub fn read_record_progress(upload_id: &str, actor: &str, now: i64, slice_bytes: usize) -> Stmt {
+pub fn read_record_progress(
+    upload_id: &str,
+    actor: &str,
+    now: i64,
+    slice_bytes: usize,
+    checkpoint: i64,
+) -> Stmt {
     let mut scope = job_scope(upload_id, actor, now);
     scope.push(Param::Int(slice_bytes.min(super::MAX_SCAN_BYTES) as i64));
+    scope.push(Param::Int(checkpoint));
     Stmt::new(READ_PROGRESS, scope)
 }
 
