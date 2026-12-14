@@ -15,6 +15,7 @@
 //! `WRITE_ATTEMPTS` batches are sent; then the write is `KnowledgeError::busy()` (409).
 
 mod activation;
+mod uploads;
 mod write;
 
 use crate::error::AppError;

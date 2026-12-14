@@ -14,6 +14,8 @@ pub mod rules;
 pub mod sql;
 pub mod sql_store;
 pub mod store;
+pub mod upload_api;
+pub mod upload_routes;
 
 #[cfg(test)]
 pub mod test_support;

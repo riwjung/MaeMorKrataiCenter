@@ -7,6 +7,7 @@ use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use axum::Json;
+use backend_knowledge_store::upload_parts::TRANSFER_PART_MAX_BYTES;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
@@ -84,8 +85,7 @@ pub async fn request_id_and_headers_middleware(
         }
     }
 
-    // Enforce early Content-Length cap and body byte cap before handlers run. Only the
-    // release upload route gets the 2 MiB cap (D54).
+    // Enforce the route-specific Content-Length and body byte caps before handlers run.
     let max_bytes = body_cap(&ports.config, &method, req.uri().path());
     if let Some(cl_val) = req.headers().get(header::CONTENT_LENGTH) {
         if let Ok(cl_str) = cl_val.to_str() {
@@ -134,18 +134,26 @@ pub async fn request_id_and_headers_middleware(
 
 const RELEASE_UPLOAD_PREFIX: &str = "/v1/admin/knowledge/releases/";
 
-/// Body cap for one request: `max_upload_bytes` for `PUT /v1/admin/knowledge/releases/{id}`
-/// (exactly one non-empty path segment after `releases/`), `max_body_bytes` otherwise.
+/// The whole-file PUT and resumable part PUT have their own byte limits (D54 and D60).
 pub fn body_cap(config: &AppConfig, method: &Method, path: &str) -> usize {
-    let is_upload = *method == Method::PUT
-        && path
+    if *method == Method::PUT {
+        if path
             .strip_prefix(RELEASE_UPLOAD_PREFIX)
-            .is_some_and(|id| !id.is_empty() && !id.contains('/'));
-    if is_upload {
-        config.max_upload_bytes
-    } else {
-        config.max_body_bytes
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        {
+            return config.max_upload_bytes;
+        }
+        if let Some((job, index)) = path
+            .strip_prefix(crate::knowledge::upload_routes::UPLOADS)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .and_then(|rest| rest.split_once("/parts/"))
+        {
+            if !job.is_empty() && !job.contains('/') && !index.is_empty() && !index.contains('/') {
+                return config.max_body_bytes.min(TRANSFER_PART_MAX_BYTES);
+            }
+        }
     }
+    config.max_body_bytes
 }
 
 fn is_state_changing(method: &Method) -> bool {
@@ -243,6 +251,18 @@ mod tests {
     }
 
     #[test]
+    fn resumable_part_put_has_an_eight_kibibyte_cap() {
+        assert_eq!(
+            body_cap(
+                &config(),
+                &Method::PUT,
+                "/v1/admin/knowledge/uploads/job/parts/0"
+            ),
+            8192
+        );
+    }
+
+    #[test]
     fn every_other_route_keeps_the_default_cap() {
         let cfg = config();
         let cases = [
@@ -256,6 +276,11 @@ mod tests {
             (Method::POST, "/v1/admin/knowledge/releases/r-1/submit"),
             (Method::PUT, "/v1/admin/cards/the-fool"),
             (Method::PUT, "/v1/admin/knowledge/releasesX/r-1"),
+            (Method::POST, "/v1/admin/knowledge/uploads"),
+            (Method::PUT, "/v1/admin/knowledge/uploads/job/parts"),
+            (Method::PUT, "/v1/admin/knowledge/uploads/job/parts/0/extra"),
+            (Method::PUT, "/v1/admin/knowledge/uploadsX/job/parts/0"),
+            (Method::POST, "/v1/admin/knowledge/uploads/job/parts/0"),
         ];
         for (method, path) in cases {
             assert_eq!(body_cap(&cfg, &method, path), 65_536, "{method} {path}");

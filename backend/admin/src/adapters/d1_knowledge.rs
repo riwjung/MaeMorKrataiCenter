@@ -1,11 +1,12 @@
 //! D1 binding of the `KnowledgeSql` port. Text and null bind like the master-data adapter;
 //! integers bind as JS numbers after the 2^53 check; blobs bind as `Uint8Array`, the
-//! documented D1 BLOB input (spike record in plan SPEC-003c-p3 task 02). Results are read
+//! documented D1 BLOB input. Chunk uploads bind hex text to avoid converting the entire
+//! release into JavaScript number arrays. Results are read
 //! from the `row_json` column only. Errors are formatted through `D1Error::cause()`.
 
 use crate::knowledge::sql::{classify_failure, safe_number, KnowledgeSql, SqlFailure};
 use async_trait::async_trait;
-use backend_knowledge_store::{Param, Stmt};
+use backend_knowledge_store::{write::CHUNK_INSERT_SQL, Param, Stmt};
 use serde::Deserialize;
 use worker::d1::{D1PreparedStatement, D1Result};
 use worker::js_sys::Uint8Array;
@@ -41,6 +42,15 @@ fn js_param(param: &Param) -> Result<JsValue, SqlFailure> {
 }
 
 fn prepare(db: &D1Database, stmt: &Stmt) -> Result<D1PreparedStatement, SqlFailure> {
+    if let (CHUNK_INSERT_SQL, [release, part, Param::Blob(payload)]) =
+        (stmt.sql, stmt.params.as_slice())
+    {
+        let encoded = Uint8Array::from(payload.as_slice()).to_hex();
+        return db
+            .prepare("INSERT INTO knowledge_chunks (release_id, part, payload) VALUES (?1, CAST(?2 AS INTEGER), unhex(?3))")
+            .bind(&[js_param(release)?, js_param(part)?, encoded.into()])
+            .map_err(|e| SqlFailure::Bind(format!("D1 bind error: {e}")));
+    }
     let values = stmt
         .params
         .iter()
