@@ -26,7 +26,7 @@ interface UploadProps {
   disabled: boolean;
   existingId?: string;
   releases: ReleaseList['releases'];
-  onUpload: (id: string, json: string, source?: string) => Promise<void>;
+  onUpload: (id: string, file: File, source?: string) => Promise<void>;
 }
 
 export function UploadReleaseForm({ disabled, existingId, releases, onUpload }: UploadProps) {
@@ -59,17 +59,17 @@ export function UploadReleaseForm({ disabled, existingId, releases, onUpload }: 
     }
     setReading(true);
     try {
-      const text = await file.text();
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
       const value: unknown = JSON.parse(text);
       if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         setError('ไฟล์ต้องเป็น JSON ที่มีออบเจ็กต์อยู่ชั้นนอกสุด');
         return;
       }
-      if (UTF8.encode(text).length > MAX_RELEASE_BYTES) {
-        setError('ข้อความในไฟล์ใหญ่เกิน 2 MiB เมื่อส่งเป็น UTF-8');
+      if (!('release_id' in value) || value.release_id !== target) {
+        setError('รหัส release_id ในไฟล์ต้องตรงกับรหัสชุดความรู้');
         return;
       }
-      await onUpload(target, text, source || undefined);
+      await onUpload(target, file, source || undefined);
     } catch {
       setError('อ่านไฟล์ JSON ไม่ได้ ตรวจรูปแบบไฟล์แล้วเลือกใหม่');
     } finally {

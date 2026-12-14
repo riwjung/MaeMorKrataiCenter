@@ -2,7 +2,9 @@
 
 Admin back office for MaeMorKratai (แม่หมอกระต่าย). v1 ([SPEC-FA01](docs/SPEC-FA01-master-data-editor.md)): log in and edit all tarot master data (cards, card art, daily cards and metadata, categories, situations, suggestions, positions, love statuses) through the admin API.
 
-The [FA02 knowledge releases screen](docs/SPEC-FA02-knowledge-releases.md) at `/knowledge-releases/` uses the SPEC-003c API. It handles JSON release upload and review, and gives the owner the controls to publish or roll back.
+The [FA02 knowledge releases screen](docs/SPEC-FA02-knowledge-releases.md) at `/knowledge-releases/` uses the SPEC-003d job API for new and replacement drafts. Review, confirmation, publication and rollback still use SPEC-003c.
+
+The browser sends the original JSON bytes in server-sized parts, then advances validation and draft creation. Pause stops after the current request. Reopen the screen as the same user within 24 hours of starting the job. If bytes remain, reselect the original file in the same browser profile. The browser keeps a SHA-256 fingerprint scoped to the API, user and job in local storage. If it is unavailable after reload, cancel the unfinished job and start again. Once all bytes are accepted, resume without a file. A completed upload creates a draft only.
 
 Talks to the admin Worker ([`backend/admin`](../backend/admin)) only through the contract in [`docs/api/admin/openapi.yaml`](../docs/api/admin/openapi.yaml). Login uses the existing admin auth: the access JWT stays in memory, the refresh token is the API's HttpOnly cookie.
 

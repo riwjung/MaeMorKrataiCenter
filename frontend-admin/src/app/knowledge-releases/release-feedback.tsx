@@ -42,7 +42,7 @@ export function ReadinessReport({ report }: { report: Readiness }) {
   );
 }
 
-function Diagnostics({ issues }: { issues: Diagnostic[] }) {
+export function Diagnostics({ issues }: { issues: Diagnostic[] }) {
   const [limit, setLimit] = useState(30);
   if (issues.length === 0) return null;
   return (

@@ -52,11 +52,39 @@ export interface Confirmation {
 
 type UploadTarget = { revision: number; source?: never } | { source?: string; revision?: never };
 
+export interface UploadJob {
+  upload_id: string;
+  release_id: string;
+  state: 'receiving' | 'validating' | 'verified' | 'committed' | 'cancelled' | 'failed';
+  expires_at: number;
+  payload_bytes: number;
+  part_bytes: number;
+  accepted_bytes: number;
+  next_part: number;
+  checkpoint: number;
+  diagnostics: Diagnostic[];
+  committed_revision: number | null;
+}
+
+const uploads = '/v1/admin/knowledge/uploads';
+const jobPath = (id: string) => uploads + '/' + encodeURIComponent(id);
 const base = '/v1/admin/knowledge/releases';
 const releasePath = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
 export function knowledgeApi(api: ApiClient) {
   return {
+    uploads: {
+      list: () => api.request<UploadJob[]>('GET', uploads),
+      get: (id: string) => api.request<UploadJob>('GET', jobPath(id)),
+      start: (input: UploadTarget & { idempotency_key: string; release_id: string; payload_bytes: number; sha256: string }) =>
+        api.request<UploadJob>('POST', uploads, input),
+      part: (job: UploadJob, bytes: Blob) =>
+        api.putBytes<UploadJob>(jobPath(job.upload_id) + '/parts/' + job.next_part, bytes),
+      seal: (id: string) => api.request<UploadJob>('POST', jobPath(id) + '/seal'),
+      advance: (job: UploadJob) =>
+        api.request<UploadJob>('POST', jobPath(job.upload_id) + '/advance', { checkpoint: job.checkpoint }),
+      cancel: (id: string) => api.request<UploadJob>('DELETE', jobPath(id)),
+    },
     list: () => api.request<ReleaseList>('GET', base),
     get: (id: string) => api.request<ReleaseView>('GET', releasePath(id)),
     content: (id: string) => api.request<ReleaseRef & { release: Record<string, unknown> }>('GET', `${releasePath(id)}/content`),

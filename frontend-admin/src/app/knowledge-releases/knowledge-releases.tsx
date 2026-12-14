@@ -14,7 +14,8 @@ import {
   type ReleaseState,
   type ReleaseView,
 } from '@/lib/knowledge-api.ts';
-import { ConfirmationForm, UploadReleaseForm } from './release-forms.tsx';
+import { ResumableUpload } from './resumable-upload.tsx';
+import { ConfirmationForm } from './release-forms.tsx';
 import { needsReleaseReload, ReadinessReport, ReleaseError } from './release-feedback.tsx';
 
 const LIST_PATH = '/knowledge-releases/';
@@ -70,7 +71,6 @@ function Workspace({ id }: { id: string | null }) {
   const [problem, setProblem] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
   const [review, setReview] = useState<PendingAction | null>(null);
-  const [showUpload, setShowUpload] = useState(false);
 
   const run: RunAction = async (action, refresh = true) => {
     if (inFlight.current) return;
@@ -128,25 +128,19 @@ function Workspace({ id }: { id: string | null }) {
         <>
           <div className="knowledge-list-head">
             <ActiveLabel active={data.list.active} />
-            <button type="button" disabled={blocked} aria-expanded={showUpload} onClick={() => setShowUpload(!showUpload)}>
-              อัปโหลดชุดใหม่
-            </button>
           </div>
-          {showUpload ? (
-            <section className="knowledge-card">
-              <UploadReleaseForm disabled={blocked} releases={data.list.releases}
-                onUpload={(targetId, json, source) => run(async () => {
-                  await knowledge.upload(targetId, json, { source });
-                  router.push(detailPath(targetId));
-                }, false)} />
-            </section>
-          ) : null}
+          <ResumableUpload releases={data.list.releases} disabled={blocked} run={run}
+            onCommitted={async target => { router.push(detailPath(target)); }} />
           <ReleaseTable list={data.list} />
         </>
       ) : null}
       {!error && data?.release ? (
         <ReleaseDetail key={data.release.revision} release={data.release} list={data.list}
           isOwner={isOwner} environment={environment} blocked={blocked} run={run}
+          onCommitted={async target => {
+            if (target !== id) router.push(detailPath(target));
+            else { await reload(); setNotice('บันทึกร่างฉบับใหม่แล้ว'); }
+          }}
           reviewAction={(kind, release) => setReview({
             kind, releaseId: release.release_id, revision: release.revision, active: data.list.active,
           })} />
@@ -195,10 +189,11 @@ interface DetailProps {
   environment: ReturnType<typeof environmentLabel>;
   blocked: boolean;
   run: RunAction;
+  onCommitted: (id: string) => Promise<void>;
   reviewAction: (kind: ReviewAction, release: ReleaseView) => void;
 }
 
-function ReleaseDetail({ release, list, isOwner, environment, blocked, run, reviewAction }: DetailProps) {
+function ReleaseDetail({ release, list, isOwner, environment, blocked, run, onCommitted, reviewAction }: DetailProps) {
   const { admin } = useAuth();
   const knowledge = admin.knowledge;
   const id = release.release_id;
@@ -250,15 +245,8 @@ function ReleaseDetail({ release, list, isOwner, environment, blocked, run, revi
       </section>
 
       {isDraft ? (
-        <section className="knowledge-card" aria-labelledby="replace-title">
-          <h2 id="replace-title">แทนที่ร่าง</h2>
-          <p className="muted">ข้อมูลที่แก้ต้องยืนยันใหม่</p>
-          <UploadReleaseForm existingId={id} disabled={blocked} releases={list.releases}
-            onUpload={(targetId, json) => run(async () => {
-              await knowledge.upload(targetId, json, { revision: release.revision });
-              return 'บันทึกร่างฉบับใหม่แล้ว';
-            })} />
-        </section>
+        <ResumableUpload releases={list.releases} existing={release} disabled={blocked}
+          run={run} onCommitted={onCommitted} />
       ) : null}
       {isInReview ? (
         <section className="knowledge-card">

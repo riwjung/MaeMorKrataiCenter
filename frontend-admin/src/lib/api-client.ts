@@ -26,6 +26,7 @@ export interface ApiClient {
   me(): Promise<Me>;
   request<T>(method: Method, path: string, body?: unknown): Promise<T>;
   requestJsonText<T>(method: 'PUT', path: string, json: string): Promise<T>;
+  putBytes<T>(path: string, body: Blob): Promise<T>;
   hasToken(): boolean;
   /** Why the last refresh failed (null after a success or before any refresh). */
   lastRefreshError(): ApiError | null;
@@ -89,11 +90,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return refreshing;
   }
 
-  async function authed(method: Method, path: string, body: string | undefined, allowRetry: boolean): Promise<Response> {
+  async function authed(method: Method, path: string, body: string | Blob | undefined, allowRetry: boolean): Promise<Response> {
     if (token === null && allowRetry) await refresh();
     const headers: Record<string, string> = {};
     if (token !== null) headers.Authorization = `Bearer ${token}`;
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (body !== undefined) headers['Content-Type'] = typeof body === 'string' ? 'application/json' : 'application/octet-stream';
     const res = await send(path, {
       method,
       headers,
@@ -107,7 +108,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return res;
   }
 
-  async function requestJsonText<T>(method: Method, path: string, body?: string): Promise<T> {
+  async function requestBody<T>(method: Method, path: string, body?: string | Blob): Promise<T> {
     const res = await authed(method, path, body, true);
     if (!res.ok) throw await readError(res);
     if (res.status === 204) return undefined as T;
@@ -135,9 +136,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }
     },
     refresh,
-    me: () => requestJsonText<Me>('GET', '/v1/me'),
-    request: (method, path, body) => requestJsonText(method, path, body === undefined ? undefined : JSON.stringify(body)),
-    requestJsonText,
+    me: () => requestBody<Me>('GET', '/v1/me'),
+    request: (method, path, body) => requestBody(method, path, body === undefined ? undefined : JSON.stringify(body)),
+    requestJsonText: requestBody,
+    putBytes: (path, body) => requestBody('PUT', path, body),
     hasToken: () => token !== null,
     lastRefreshError: () => refreshError,
   };
