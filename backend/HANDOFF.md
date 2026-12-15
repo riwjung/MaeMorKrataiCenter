@@ -7,6 +7,10 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ---
 
+## 2026-12-15 · Thai intake wording and Clef review
+
+The staging release covers customer-facing wording only. The Gemini handoff, frozen candidate, raw runs, 62-case review, quota evidence and support questions are in the private sibling folder `../maemorkratai/knowledge-prep/2026-12-15-clef-thai/` relative to the repo root. The closed candidate is for review only. The local harness reached the live Clef binding. Its scoring mirror cleared 33 ordinary cases and blocked 29 others, with 12 reason mismatches. Only six ordinary cases qualified for both automatic recommendations. Confirm labels with the owner and verify exact outcomes and billing semantics before typed activation. Staging stays predefined-only. Keep the live policy unchanged.
+
 ## 1. Executive Summary & Progress
 
 ### SPEC-003 staging deployment, 2026-12-14

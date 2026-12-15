@@ -101,7 +101,7 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
   }
   return <section className="ritual-setup is-question">
     <div className="ritual-conversation">
-      <h1 ref={title} tabIndex={-1}>{step === 'stop' ? 'ผลการตรวจคำถาม' : step === 'confirm' ? 'ยืนยันก่อนเปิดไพ่' : 'วันนี้มีเรื่องอะไรอยู่ในใจคุณ?'}</h1>
+      <h1 ref={title} tabIndex={-1}>{step === 'stop' ? 'ผลการตรวจคำถาม' : step === 'confirm' ? 'ยืนยันก่อนเปิดไพ่' : 'วันนี้มีเรื่องไหนในใจที่อยากลองเปิดไพ่คุยกันไหมคะ'}</h1>
       {message && <p role="status" className="reading-copy">{message}</p>}
       {error && <p role="alert">{error}</p>}
       {!options ? <>{error ? <button className="ritual-primary" onClick={() => { setError(''); reload(n => n + 1); }}>ลองเชื่อมต่ออีกครั้ง</button> : <p>กำลังโหลดตัวเลือก…</p>}</> :
@@ -115,7 +115,7 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
                   {options.suggestions.map(s => <option key={s.id} value={s.id}>{s.text}</option>)}
                 </select></label>}
               <label>หรือพิมพ์คำถามของคุณ
-                <textarea rows={3} value={text} onChange={e => { setText(e.target.value); setSuggestion(''); setMessage(''); }} />
+                <textarea rows={3} placeholder="ลองเล่าเรื่องที่อยากรู้สั้น ๆ ทีละเรื่องนะคะ" value={text} onChange={e => { setText(e.target.value); setSuggestion(''); setMessage(''); }} />
                 <small>{length} / 300 ตัวอักษร</small></label>
               <Verification key={widgetKey} onToken={setToken}/>
               <button className="ritual-primary" disabled={!token || (!suggestion && (!length || length > 300))}>ส่งคำถาม</button>
