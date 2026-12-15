@@ -40,6 +40,10 @@ try {
     if (url.pathname === '/v1/readings/intake') {
       intakes++;
       assert.equal(req.headers()['cf-turnstile-response'],'widget-fixture');
+      if (intakes === 1) {
+        assert.deepEqual(req.postDataJSON(), {question_text:'ควรเปลี่ยนงานดีไหม'});
+        return json(200,{action:'stop',reason:'equivocal',message:'ยังไม่สามารถประเมินคำถามนี้ได้ชัดเจน'});
+      }
       assert.deepEqual(req.postDataJSON(), {question_text:'คำถามทดสอบ'});
       return json(200,{action:'select_again', reason:'select_relationship_status', message:'เลือกสถานะ', options, recommendation:pair, confirmation:grant});
     }
@@ -61,6 +65,14 @@ try {
   });
   await page.goto(app.href);
   const button = name => page.getByRole('button',{name,exact:true});
+  await page.getByRole('textbox').fill('ควรเปลี่ยนงานดีไหม');
+  await button('ส่งคำถาม').click();
+  await page.getByText('ลองถามถึงผลของทางเลือกเดียว',{exact:false}).waitFor();
+  assert.equal(await button('ยืนยันและเปิดไพ่สามใบ').count(),0);
+  assert.equal(confirms,0);
+  await button('แก้คำถามเดิม').click();
+  assert.equal(await page.getByRole('textbox').inputValue(),'ควรเปลี่ยนงานดีไหม');
+  assert.equal(intakes,1);
   await page.getByRole('textbox').fill('คำถามทดสอบ');
   await button('ส่งคำถาม').click();
   const confirm = button('ยืนยันและเปิดไพ่สามใบ');
@@ -84,6 +96,6 @@ try {
   assert.equal(expansions,0);
   await button('เปิดไพ่ใบที่สี่').click();
   await page.getByText('ผลไพ่ขยายจาก API',{exact:true}).waitFor();
-  assert.deepEqual([intakes, confirms, expansions],[1,3,1]);
+  assert.deepEqual([intakes, confirms, expansions],[2,3,1]);
   console.log('PASS new generation, replay with identical authorization and body, keyboard reveal and explicit expansion');
 } finally { await browser.close(); }

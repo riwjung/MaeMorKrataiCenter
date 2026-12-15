@@ -58,7 +58,12 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
           setOptions(outcome.options);
           if (!outcome.options.suggestions.some(item => item.id === suggestion)) setSuggestion('');
         }
-        if (outcome.action === 'stop') { setStep('stop'); setText(''); setSuggestion(''); return; }
+        if (outcome.action === 'stop') {
+          setStep('stop');
+          if (outcome.reason !== 'equivocal') setText('');
+          setSuggestion('');
+          return;
+        }
         if (outcome.action === 'revise' || !outcome.confirmation) {
           if (outcome.reason === 'suggestion_unavailable') setSuggestion('');
           return;
@@ -105,7 +110,15 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
       {message && <p role="status" className="reading-copy">{message}</p>}
       {error && <p role="alert">{error}</p>}
       {!options ? <>{error ? <button className="ritual-primary" onClick={() => { setError(''); reload(n => n + 1); }}>ลองเชื่อมต่ออีกครั้ง</button> : <p>กำลังโหลดตัวเลือก…</p>}</> :
-        step === 'stop' ? <button className="ritual-back" onClick={() => fresh('')}>ตั้งคำถามใหม่</button> :
+        step === 'stop' ? <>
+          {text && <>
+            <p className="reading-copy">ลองถามถึงผลของทางเลือกเดียว เช่น “ถ้าเปลี่ยนงานช่วงนี้ การงานจะเป็นอย่างไร”</p>
+            <button className="ritual-primary" onClick={() => {
+              setMessage(''); setStep('question');
+            }}>แก้คำถามเดิม</button>
+          </>}
+          <button className="ritual-back" onClick={() => fresh('')}>ตั้งคำถามใหม่</button>
+        </> :
         <form onSubmit={event => { event.preventDefault(); void submit(); }}>
           <fieldset className="reading-fields" disabled={busy}>
             {step === 'question' ? <>
