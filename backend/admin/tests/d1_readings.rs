@@ -408,3 +408,39 @@ fn failed_audit_insert_returns_no_trace_and_leaves_no_row() {
     assert!(error.contains("forced audit failure"), "{error}");
     assert!(audit_rows(&db).is_empty());
 }
+
+#[test]
+#[ignore = "requires local D1"]
+fn quota_counts_pending_across_midnight_but_only_today_settled() {
+    use backend_admin::knowledge::quota::{parse, statement};
+    use sha2::{Digest, Sha256};
+    let db = db("admin_ai_quota");
+    let snapshot = || parse(&run(&db, &[statement()]).unwrap()[0]).unwrap();
+    assert_eq!(snapshot().calls_available, 0);
+    let policy=br#"{"version":"trial","mode":"typed","billing_evidence":{"max_billable_input_tokens":65536,"max_billable_neurons_per_million_tokens":21819,"additional_neurons_per_call":1,"verified_usage":null}}"#;
+    let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(policy));
+    let material = URL_SAFE_NO_PAD.encode(policy);
+    db.exec(&format!("INSERT INTO reading_policy_versions(version,digest,material) VALUES('trial','{digest}','{material}');
+    INSERT INTO reading_policy_activations(generation,version,catalog_json) VALUES(1,'trial','{{}}');
+    INSERT INTO reading_clef_reservation SELECT printf('%036d',value),unixepoch()/86400-1,1431,0 FROM json_each('[1,2,3,4,5]');
+    INSERT INTO reading_clef_reservation VALUES(printf('%036d',6),unixepoch()/86400-1,100,1);")).unwrap();
+    let q = snapshot();
+    assert_eq!((q.carried, q.remaining, q.calls_available), (7155, 845, 0));
+    assert_eq!(q.per_call, Some(1431));
+    assert!(!q.verified_usage);
+    db.exec("UPDATE reading_clef_reservation SET settled=1 WHERE reservation_id=printf('%036d',1);
+    UPDATE reading_clef_reservation SET utc_day=unixepoch()/86400 WHERE reservation_id IN (printf('%036d',2),printf('%036d',6));").unwrap();
+    let q = snapshot();
+    assert_eq!(
+        (
+            q.pending_today,
+            q.carried,
+            q.settled_today,
+            q.remaining,
+            q.calls_available
+        ),
+        (1431, 4293, 100, 2176, 1)
+    );
+    assert_eq!((q.pending_count, q.settled_count), (4, 1));
+    assert!(parse(&["{}".into()]).is_err());
+}

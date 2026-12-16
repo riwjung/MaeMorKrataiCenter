@@ -103,6 +103,10 @@ impl MemoryReadings {
 
 #[async_trait]
 impl ReadingAdminStore for MemoryReadings {
+    async fn quota(&self) -> Result<crate::knowledge::quota::Quota, AppError> {
+        crate::knowledge::quota::Ledger::empty(self.now_secs.load(Ordering::SeqCst)).snapshot()
+    }
+
     async fn list_readings(
         &self,
         filter: ReadingFilter,

@@ -7,6 +7,12 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ---
 
+## 2026-12-16 · Owner quota view
+
+GET /v1/admin/ai-quota and the Admin /ai-quota/ page report the D41 application budget from the active policy and D1 reservations. Keep the limit, per-call calculation and UTC inclusion rule in sync with client admission. This view does not query Cloudflare usage, release holds, or change policy. No migration required. Deploy the Admin API before the Admin UI.
+
+The local D1 regression covers five outstanding 1,431-Neuron reservations carried into a new day. The remaining 845 Neurons cannot cover another call. The Chrome fixture also covers refresh failure, recovery, closed mode and non-owner access.
+
 ## 2026-12-15 · Thai intake wording and Clef review
 
 The staging release covers customer-facing wording only. The Gemini handoff, frozen candidate, raw runs, 62-case review, quota evidence and support questions are in the private sibling folder `../maemorkratai/knowledge-prep/2026-12-15-clef-thai/` relative to the repo root. The closed candidate is for review only. The local harness reached the live Clef binding. Its scoring mirror cleared 33 ordinary cases and blocked 29 others, with 12 reason mismatches. Only six ordinary cases qualified for both automatic recommendations. Confirm labels with the owner and verify exact outcomes and billing semantics before typed activation. Staging stays predefined-only. Keep the live policy unchanged.

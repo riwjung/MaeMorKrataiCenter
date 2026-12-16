@@ -42,9 +42,26 @@ interface ReadingTrace {
   stages: Stage[];
 }
 
+export interface AiQuota {
+  as_of: number;
+  policy: string | null;
+  mode: 'closed' | 'typed' | 'predefined_only';
+  limit: number;
+  settled_today: number;
+  pending_today: number;
+  carried: number;
+  pending_count: number;
+  settled_count: number;
+  remaining: number;
+  per_call: number | null;
+  calls_available: number;
+  verified_usage: boolean;
+}
+
 export function readingsApi(api: ApiClient) {
   const base = '/v1/admin/readings';
   return {
+    quota: () => api.request<AiQuota>('GET', '/v1/admin/ai-quota'),
     list(needsOwner: boolean, cursor: string | null) {
       const query = new URLSearchParams({ needs_owner: String(needsOwner) });
       if (cursor) query.set('cursor', cursor);

@@ -41,9 +41,14 @@ export function Shell({ children }: { children: ReactNode }) {
             </Link>
           ))}
           {me?.role === 'owner' && (
-            <Link href="/readings/" className={pathname === '/readings/' ? 'active' : undefined}>
-              ที่มาคำทำนาย
-            </Link>
+            <>
+              <Link href="/readings/" className={pathname === '/readings/' ? 'active' : undefined}>
+                ที่มาคำทำนาย
+              </Link>
+              <Link href="/ai-quota/" className={pathname === '/ai-quota/' ? 'active' : undefined}>
+                โควตา AI
+              </Link>
+            </>
           )}
         </nav>
         <div className="who">

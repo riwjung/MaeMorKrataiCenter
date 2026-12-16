@@ -1599,6 +1599,26 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/admin/ai-quota:
+    get:
+      operationId: getAiQuota
+      summary: View the Clef reservation budget (owner only)
+      tags: [readings]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Current application quota
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiQuota"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OwnerOnly"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/admin/readings:
     get:
       summary: List recent customer readings (owner)
@@ -2526,6 +2546,29 @@ components:
           type: boolean
         needs_owner:
           type: boolean
+    AiQuota:
+      type: object
+      description: |
+        Application ledger at as_of (Unix seconds), not account-wide provider usage.
+        Amounts in Neurons. Settled totals and count cover today UTC. Pending count
+        includes carried reservations from earlier days. verified_usage indicates
+        whether the active policy defines a usage mapping. calls_available is the
+        number of full reservations the budget permits, zero when closed.
+      required: [as_of, policy, mode, limit, settled_today, pending_today, carried, pending_count, settled_count, remaining, per_call, calls_available, verified_usage]
+      properties:
+        as_of: { type: integer, minimum: 0 }
+        policy: { type: [string, "null"] }
+        mode: { type: string, enum: [closed, typed, predefined_only] }
+        limit: { type: integer, minimum: 0 }
+        settled_today: { type: integer, minimum: 0 }
+        pending_today: { type: integer, minimum: 0 }
+        carried: { type: integer, minimum: 0 }
+        pending_count: { type: integer, minimum: 0 }
+        settled_count: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0 }
+        per_call: { type: [integer, "null"], minimum: 1 }
+        calls_available: { type: integer, minimum: 0 }
+        verified_usage: { type: boolean }
     ReadingList:
       type: object
       required: [readings]

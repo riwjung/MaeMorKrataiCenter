@@ -6,6 +6,7 @@ pub mod cursor;
 pub mod dto;
 pub mod http_error;
 pub mod model;
+pub mod quota;
 pub mod reading_model;
 pub mod reading_routes;
 pub mod reading_sql;
