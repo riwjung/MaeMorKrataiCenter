@@ -187,7 +187,7 @@ mod d1 {
                     .map_err(|_| AdmissionError)?;
                 let results = self
                     .db
-                    .batch(vec![insert, self.db.prepare(sql::PURGE_SETTLED_CLEF)])
+                    .batch(vec![insert, self.db.prepare(sql::PURGE_OLD_CLEF)])
                     .await
                     .map_err(|_| AdmissionError)?;
                 if results.len() != 2 || results.iter().any(|r| !r.success()) {

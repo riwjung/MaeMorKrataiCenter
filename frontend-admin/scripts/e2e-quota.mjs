@@ -10,7 +10,7 @@ try {
   let role = 'owner';
   let calls = 0;
   const snapshot = {
-    as_of: 1797300000, mode: 'typed', policy: 'trial', limit: 8000,
+    as_of: 1797379201, mode: 'typed', policy: 'trial', limit: 8000,
     settled_today: 0, settled_count: 0, pending_today: 0, pending_count: 5, carried: 7155,
     per_call: 1431, remaining: 845, calls_available: 0, verified_usage: false,
   };
@@ -33,6 +33,7 @@ try {
   });
   await page.goto(app + '/ai-quota/');
   await page.getByText(/ขาดอีก 586/).waitFor();
+  await page.getByText(/07:05 น. ระบบจะคืนยอดค้าง 7,155/).waitFor();
   assert.equal(await page.getByRole('link', { name: 'โควตา AI' }).count(), 1);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const refresh = page.getByRole('button', { name: 'รีเฟรช' });
@@ -43,6 +44,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
   await refresh.click();
   await page.getByText(/จองเพิ่มได้อีก 5 ครั้ง/).waitFor();
+  assert.equal(await page.getByText(/ระบบจะคืนยอดค้าง/).count(), 0);
   Object.assign(snapshot, { mode: 'closed', policy: null, per_call: null, calls_available: 0 });
   await refresh.click();
   await page.getByText(/นโยบาย ยังไม่มี/).waitFor();

@@ -7,6 +7,10 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ---
 
+## 2026-12-16 · Daily Clef rollover
+
+Owner approved staging rollover under D41. Client admission and Admin snapshot use D1 time. Yesterday's pending holds count until 00:05 UTC and expire automatically even without a cleanup run. Admission prunes rows older than yesterday in bounded batches. No migration, manual balance edit, policy change or paid inference required. The pilot still reserves 1,431 per call without a verified same-day usage mapping.
+
 ## 2026-12-16 · Owner quota view
 
 GET /v1/admin/ai-quota and the Admin /ai-quota/ page report the D41 application budget from the active policy and D1 reservations. Keep the limit, per-call calculation and UTC inclusion rule in sync with client admission. This view does not query Cloudflare usage, release holds, or change policy. No migration required. Deploy the Admin API before the Admin UI.

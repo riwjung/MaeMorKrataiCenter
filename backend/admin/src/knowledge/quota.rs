@@ -22,7 +22,8 @@ pub fn statement() -> SqlStmt {
              'pending_count',count(*) FILTER (WHERE settled=0),
              'settled_count',count(*) FILTER (WHERE settled=1)
          ) AS row_json FROM clock LEFT JOIN active ON 1
-         LEFT JOIN reading_clef_reservation ON utc_day=day OR settled=0",
+         LEFT JOIN reading_clef_reservation ON utc_day >= day
+             OR (settled=0 AND utc_day=day-1 AND now % 86400 < 300)",
         vec![],
     )
 }

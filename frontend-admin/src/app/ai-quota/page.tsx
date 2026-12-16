@@ -10,7 +10,7 @@ const number = new Intl.NumberFormat('th-TH').format;
 const time = new Intl.DateTimeFormat('th-TH', {
   dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Bangkok',
 });
-const modes = { typed: 'พิมพ์คำถามเองได้', predefined_only: 'เฉพาะคำถามแนะนำ', closed: 'ปิดรับคำถาม' };
+const modes = { typed: 'เปิดโหมดพิมพ์เอง', predefined_only: 'เฉพาะคำถามแนะนำ', closed: 'ปิดรับคำถาม' };
 
 export default function QuotaPage() {
   const { me } = useAuth();
@@ -55,6 +55,7 @@ function Summary({ q }: { q: AiQuota }) {
       <p>เหลือ {number(q.remaining)} จาก {number(q.limit)} Neurons
         {q.per_call !== null && ' · ต้องจองครั้งละ ' + number(q.per_call) + ' Neurons'}</p>
       {short && <p className={styles.warning}>ขาดอีก {number(q.per_call! - q.remaining)} Neurons จึงจะตรวจคำถามเพิ่มได้</p>}
+      {q.carried > 0 && <p>เวลา 07:05 น. ระบบจะคืนยอดค้าง {number(q.carried)} Neurons จากเมื่อวาน กดรีเฟรชเพื่อดูยอดใหม่</p>}
       <svg viewBox={"0 0 " + q.limit + " 12"} preserveAspectRatio="none" aria-hidden="true">
         {rows.map(([label, value, color], i) =>
           <rect key={label} x={rows.slice(0, i).reduce((sum, row) => sum + row[1], 0)}
@@ -70,8 +71,8 @@ function Summary({ q }: { q: AiQuota }) {
     <section className="knowledge-card">
       <h2>การนับโควตา</h2>
       <p>ยืนยันยอดวันนี้ {number(q.settled_count)} ครั้ง · รอสรุปยอดรวม {number(q.pending_count)} ครั้ง</p>
-      <p>เริ่มนับวันใหม่เวลา 07:00 น. ตามเวลาไทย ยอดจองที่ยังไม่ยืนยันจะกันวงเงินต่อข้ามวัน</p>
-      {!q.verified_usage && q.per_call !== null && <p>นโยบายนี้ยังไม่เปิดคืนส่วนต่างตามยอดใช้จริง ยอดจองจึงอาจสูงกว่ายอดที่ Cloudflare คิด</p>}
+      <p>เริ่มนับวันใหม่เวลา 07:00 น. ตามเวลาไทย ระบบกันยอดจองค้างจากเมื่อวานถึง 07:05 น. แล้วคืนวงเงินให้อัตโนมัติ</p>
+      {!q.verified_usage && q.per_call !== null && <p>ระหว่างวันยังกันเต็มจำนวนต่อครั้ง เพราะยังยืนยันยอดที่ Cloudflare คิดจริงไม่ได้</p>}
       <p className="muted">นโยบาย {q.policy ?? 'ยังไม่มี'} · {modes[q.mode]}</p>
     </section>
   </div>;

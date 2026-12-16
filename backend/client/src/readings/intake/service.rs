@@ -307,6 +307,11 @@ impl IntakeService {
         };
         let payload = ClefInput::for_question(question.text(), policy.profile());
         let dispatch_secs = self.clock.now_secs();
+        // Never dispatch a delayed reservation against a different UTC budget.
+        if dispatch_secs / 86_400 != u64::from(reservation.utc_day()) {
+            emit(ReadingEvent::AdmissionFailure);
+            return (None, None);
+        }
         let result = match self.clef.invoke(payload).await {
             Ok(result) => result,
             Err(error) => {

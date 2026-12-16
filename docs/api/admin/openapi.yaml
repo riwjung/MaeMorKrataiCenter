@@ -2551,7 +2551,7 @@ components:
       description: |
         Application ledger at as_of (Unix seconds), not account-wide provider usage.
         Amounts in Neurons. Settled totals and count cover today UTC. Pending count
-        includes carried reservations from earlier days. verified_usage indicates
+        includes yesterday's pending holds before 00:05 UTC. verified_usage indicates
         whether the active policy defines a usage mapping. calls_available is the
         number of full reservations the budget permits, zero when closed.
       required: [as_of, policy, mode, limit, settled_today, pending_today, carried, pending_count, settled_count, remaining, per_call, calls_available, verified_usage]

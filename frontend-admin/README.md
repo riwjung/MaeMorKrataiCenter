@@ -56,6 +56,6 @@ Owners can open `/readings/` to filter and page through recent readings and insp
 
 ## AI quota
 
-Owners can open `/ai-quota/` to inspect the application budget through `GET /v1/admin/ai-quota`. Refresh reads a new snapshot without invoking Clef. Outstanding reservations remain included across UTC days. Account-wide provider usage and rate limits are outside this estimate.
+Owners can open `/ai-quota/` to inspect the application budget through `GET /v1/admin/ai-quota`. Refresh reads a new snapshot without invoking Clef. Yesterday's outstanding reservations count until 00:05 UTC (07:05 Bangkok). Account-wide provider usage and rate limits are outside this estimate.
 
 After a local `npm run build`, run `node scripts/serve-out.mjs` and then `node scripts/e2e-quota.mjs` in another terminal. Both accept the same optional PORT. The test uses Chrome and intercepts API requests with fixtures.
