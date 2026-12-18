@@ -2,6 +2,7 @@
 
 import {useEffect, useRef, useState} from 'react';
 import {categoryLabel, intentLabel, readingApi, ReadingError, type Confirm, type Grant, type Options, type Pair, type Saved} from '../../lib/reading-api';
+import {classify, rephrase, voices, type ReadingContext} from '../../lib/reading-insight';
 import {Verification} from './Verification';
 import {WelcomeCards} from './CardVisual';
 import {AnimatedRabbit} from './Motion';
@@ -10,11 +11,14 @@ type Step = 'question' | 'confirm' | 'stop';
 const pairKey = (pair: Pair) => pair.category + '/' + pair.question_type;
 const problem = (e: unknown) => e instanceof ReadingError ? e.message : 'เกิดข้อผิดพลาด กรุณาลองใหม่';
 
-export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (reading: Saved, bearer: string) => void}) {
+export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (reading: Saved, bearer: string, context: ReadingContext) => void}) {
   const [options, setOptions] = useState<Options | null>(null);
   const [loadAttempt, reload] = useState(0);
   const [step, setStep] = useState<Step>('question');
   const [text, setText] = useState('');
+  const [context, setContext] = useState<ReadingContext>(null);
+  const [personalize, setPersonalize] = useState(true);
+  const alternative = rephrase(text);
   const [suggestion, setSuggestion] = useState('');
   const [pairId, setPair] = useState('');
   const [status, setStatus] = useState('');
@@ -28,6 +32,7 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
   const lock = useRef(false);
   const title = useRef<HTMLHeadingElement>(null);
   const selected = options?.supported_pairs.find(p => pairKey(p) === pairId);
+  const topic = context && selected?.category === voices[context].category ? context : null;
   const length = Array.from(text.trim()).length;
   useEffect(() => {
     let live = true;
@@ -38,6 +43,7 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
   useEffect(() => { title.current?.focus({preventScroll:true}); }, [step]);
 
   function fresh(note: string, updated?: Options | null) {
+    setContext(null); setPersonalize(true);
     setGrant(null); setRetryCommand(null); setStatus(''); setPair(''); setStep('question');
     setText(''); setSuggestion(''); setToken(''); resetWidget(n => n + 1);
     setError(''); setMessage(note);
@@ -68,6 +74,7 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
           if (outcome.reason === 'suggestion_unavailable') setSuggestion('');
           return;
         }
+        setContext(suggestion ? null : classify(text));
         setGrant(outcome.confirmation);
         setPair(outcome.recommendation ? pairKey(outcome.recommendation) : '');
         setStatus(''); setText(''); setStep('confirm');
@@ -85,7 +92,7 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
       // The server may have committed a draw even if the response never reached this tab.
       setRetryCommand(command);
       const saved = await readingApi.confirm(command, grant.bearer);
-      onDraw(saved, grant.bearer);
+      onDraw(saved, grant.bearer, personalize ? topic : null);
     } catch (e) {
       if (step === 'confirm' && e instanceof ReadingError) {
         const correction = e.correction;
@@ -112,7 +119,8 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
       {!options ? <>{error ? <button className="ritual-primary" onClick={() => { setError(''); reload(n => n + 1); }}>ลองเชื่อมต่ออีกครั้ง</button> : <p>กำลังโหลดตัวเลือก…</p>}</> :
         step === 'stop' ? <>
           {text && <>
-            <p className="reading-copy">ลองถามถึงผลของทางเลือกเดียว เช่น “ถ้าเปลี่ยนงานช่วงนี้ การงานจะเป็นอย่างไร”</p>
+            {alternative ? <p className="reading-copy">ลองแก้เป็น “{alternative}” แล้วส่งให้ตรวจอีกครั้งนะคะ</p> :
+              <p className="reading-copy">ลองถามถึงผลของทางเลือกเดียว โดยระบุเรื่องที่อยากรู้ให้ชัดเจนขึ้นนะคะ</p>}
             <button className="ritual-primary" onClick={() => {
               setMessage(''); setStep('question');
             }}>แก้คำถามเดิม</button>
@@ -130,6 +138,10 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
               <label>หรือพิมพ์คำถามของคุณ
                 <textarea rows={3} placeholder="ลองเล่าเรื่องที่อยากรู้สั้น ๆ ทีละเรื่องนะคะ" value={text} onChange={e => { setText(e.target.value); setSuggestion(''); setMessage(''); }} />
                 <small>{length} / 300 ตัวอักษร</small></label>
+              {alternative && <div className="reading-suggestion">
+                <p>ลองถามแบบนี้ไหมคะ</p><p>“{alternative}”</p>
+                <button type="button" className="ritual-back" onClick={() => setText(alternative)}>ใช้ประโยคนี้</button>
+              </div>}
               <Verification key={widgetKey} onToken={setToken}/>
               <button className="ritual-primary" disabled={!token || (!suggestion && (!length || length > 300))}>ส่งคำถาม</button>
             </> : <>
@@ -143,6 +155,13 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
                   <option value="">เลือกสถานะความสัมพันธ์</option>
                   {options.relationship_statuses.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
                 </select></label>}
+              {topic && <label className="reading-topic">
+                <input type="checkbox" checked={personalize} disabled={!!retryCommand}
+                  onChange={e => setPersonalize(e.target.checked)}/>
+                <span>เชื่อมคำอ่านใบที่สี่กับเรื่อง “{voices[topic].label}”
+                  <small>สรุปในแท็บนี้เท่านั้น หากหัวข้อไม่ตรงใจ เอาเครื่องหมายออกได้ค่ะ</small>
+                </span>
+              </label>}
               <p>หากปิดหรือโหลดหน้านี้ใหม่ คุณจะกลับมาเปิดผลอ่านครั้งนี้ไม่ได้</p>
               <button className="ritual-primary" disabled={!selected || (selected.category === 'love' && !status)}>
                 {retryCommand ? 'ลองรับไพ่ชุดเดิมอีกครั้ง' : 'ยืนยันและเปิดไพ่สามใบ'}

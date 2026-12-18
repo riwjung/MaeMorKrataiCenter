@@ -7,11 +7,12 @@ import {categoryLabel, intentLabel, positionLabel, readingApi, ReadingError, typ
 import {useMasterData} from '../../lib/master-data';
 import {Face, ShuffleDeck, Table} from './Table';
 import {DeckScene, type DeckPhase} from './DeckScene';
+import {insight, type ReadingContext} from '../../lib/reading-insight';
 import {ReadingSetup} from './ReadingSetup';
 import './reading.css';
 import './motion.css';
 
-type Session = {reading: Saved; bearer: string};
+type Session = {reading: Saved; bearer: string; context: ReadingContext};
 
 export default function ReadingPage() {
   const [session, setSession] = useState<Session | null>(null);
@@ -32,7 +33,7 @@ export default function ReadingPage() {
       </button>
     </header>
     {session ? <ReadingRoom session={session} reduced={reduced} onEnd={() => setSession(null)} /> :
-      <ReadingSetup reduced={reduced} onDraw={(reading, bearer) => setSession({reading, bearer})}/>}
+      <ReadingSetup reduced={reduced} onDraw={(reading, bearer, context) => setSession({reading, bearer, context})}/>}
   </main>;
 }
 
@@ -53,6 +54,7 @@ function ReadingRoom({session, reduced, onEnd}: {session: Session; reduced: bool
   const title = useRef<HTMLHeadingElement>(null);
   const {cards} = useMasterData();
   const stage = draw.phase;
+  const note = stage === 'reading' ? insight(reading, session.context) : null;
   const shuffling = stage === 'gathering' || stage === 'shuffling';
   const deck3d = webgl && !reduced;
   const opened = draw.opened.filter(Boolean).length;
@@ -99,9 +101,25 @@ function ReadingRoom({session, reduced, onEnd}: {session: Session; reduced: bool
       {expansion ? <article className="ritual-summary">
         <h2>ไพ่ขยาย · {expansion.card.display_name}</h2>
         <div className="reading-fourth"><Face card={{name:expansion.card.display_name, art:cards.find(card => card.id === expansion.card.card_key)?.art ?? null}}/></div>
-        <StageCopy result={expansion.result}/>
+        {note && !expansion.advice_target
+          ? <p className="reading-copy">อ่านคำขยายและข้อสรุปด้านล่างได้เลยค่ะ</p>
+          : <StageCopy result={note ? {...expansion.result, text_th:expansion.result.text_th.slice(0,-1)} : expansion.result}/>}
         {expansion.advice_target && <p>คำแนะนำสำหรับตำแหน่ง{positionLabel[expansion.advice_target]}</p>}
       </article> : <button className="ritual-primary" disabled={busy || reading.baseline.result.status === 'needs_owner'} onClick={() => void update('expand')}>เปิดไพ่ใบที่สี่</button>}
+      {note && expansion && <article className="ritual-summary reading-insight" aria-label="สรุปสำหรับคุณ">
+        <h2>แม่หมอกระต่ายอยากบอกคุณว่า…</h2>
+        <p className="reading-copy">{note.voice.intro}</p>
+        <blockquote>
+          {note.evidence && <>
+            <strong>จากไพ่ตำแหน่ง{positionLabel[note.evidence.card.position]} · {note.evidence.card.display_name}</strong>
+            <p className="reading-copy">{note.evidence.text}</p>
+          </>}
+          <strong>จากไพ่ขยาย · {expansion.card.display_name}</strong>
+          {note.conclusion.map((line,i) => <p key={i} className="reading-copy">{line}</p>)}
+        </blockquote>
+        <p className="reading-copy">{note.voice.reflection}</p>
+        <small>ข้อคิดประกอบคำอ่าน · เลือกตามหัวข้อที่คุณยืนยันในแท็บนี้</small>
+      </article>}
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">กำลังดำเนินการ…</p>}
       <p className="ritual-result-note">ตำรา {reading.release_id} · เก็บผลถึง {new Date(reading.expires_at * 1000).toLocaleDateString('th-TH')}</p>

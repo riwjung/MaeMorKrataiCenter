@@ -59,3 +59,11 @@ until the Cloudflare deployment has been verified.
 ## Origin
 
 Split from `MaeMorKratai/web/tarot` (commit `a1d6fef`) on 2026-11-14. Python QA/ingest scripts, launch reports and local `.env` files were left out.
+
+## Reading context on the fourth card
+
+The tab classifies a screened typed question with a small character n-gram nearest-neighbour model (84 synthetic Thai examples drafted with Gemini and edited locally), plus explicit cues for burnout. The narrow rewrite is an editable suggestion only. No input is sent automatically. The customer can remove the inferred topic at confirmation. Only a topic key travels to the reading component. No topic is added to API requests, storage, analytics or URLs.
+
+The summary uses extractive selection from the three reading blocks and the expansion. Explicit advice targets take priority. Verdict blocks stay in engine order. A reviewed-in-code topic prompt frames the reading without changing scores or drawing cards. No live text generator or extra inference budget is used. Unmatched categories, abstention, missing results, opt-out and predefined questions use the original display.
+
+Run `node --test scripts/test-insight.mjs`. On a local static export run `npm run test:reading` with READING_CASE unset, then set to `work` and `opt-out`. All use synthetic API responses.
