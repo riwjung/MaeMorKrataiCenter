@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MaeMorKratai Admin Backend API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Infrastructure, health, JWKS, and Day-1 authentication contract for backend-admin
     (SPEC-001). All endpoints enforce deny-by-default authorization except explicitly
@@ -43,8 +43,8 @@ info:
       confirm need role `admin` or `owner`; publish, rollback, the reading list and the
       trace view need `owner` (D23, D39, D55). 401 without a token, 403 for a lower role,
       nothing changes.
-    - Upload is the only route with a 2,097,152-byte body cap; every other route keeps
-      65,536 bytes (D54). Releases are validated whole before any write (D29).
+    - The whole-file upload has a 2,097,152-byte body cap (D54). It validates the
+      whole release before writing (D29).
     - Revisions and the active release guard every change (D28, D34). Every upload,
       delete, submit, reopen, confirmation, publish and rollback writes one
       `knowledge.release.<action>` audit event in the same atomic batch, with the release
@@ -56,6 +56,13 @@ info:
       400 `VALIDATION_FAILED`; a never-published rollback target is 409 `CONFLICT`.
     - Published releases are kept forever and no operation edits or deletes one (D55).
       `knowledge-local` stays a local-D1 tool; staging and production use these routes.
+
+    SPEC-003d (0.5.0) adds resumable jobs for uploading a release up to 2,097,152 bytes.
+    Each raw part is at most 8,192 bytes. Other requests retain the 65,536-byte cap.
+    One staff actor owns a job for 24 hours. Sealing freezes the bytes, and advancing
+    an expected checkpoint validates them and eventually commits one audited draft.
+    All job responses use `Cache-Control: no-store`. Release contents and internal
+    validation data are unavailable through the job routes.
 servers:
   - url: http://127.0.0.1:8787
     description: Local Wrangler dev
@@ -1057,6 +1064,178 @@ paths:
           $ref: "#/components/responses/Conflict"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/admin/knowledge/uploads:
+    get:
+      summary: List recent unexpired upload jobs owned by the caller
+      operationId: listKnowledgeUploads
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Up to 100 unexpired jobs owned by the caller, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 100
+                items:
+                  $ref: "#/components/schemas/UploadJob"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      summary: Start or recover a resumable knowledge release upload
+      description: >
+        An identical retry by the same caller returns the original job while it is
+        unexpired. The idempotency key identifies the complete create intent.
+        Use revision to replace an existing draft, or optional source to create a
+        new draft that carries matching evidence from another release.
+      operationId: startKnowledgeUpload
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadStart" }
+      responses:
+        "200": { $ref: "#/components/responses/UploadJobStatus" }
+        "400": { $ref: "#/components/responses/KnowledgeBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/UploadJobConflict" }
+        "413":
+          description: The declared release exceeds 2,097,152 bytes or the JSON request body exceeds 65,536 bytes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "429":
+          description: Upload job admission rate limit reached
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/admin/knowledge/uploads/{upload_id}:
+    parameters:
+      - $ref: "#/components/parameters/UploadIdPath"
+    get:
+      summary: Read job progress or its commit receipt
+      operationId: readKnowledgeUpload
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/UploadJobStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UploadJobNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      summary: Cancel an unfinished job
+      description: Repeating a successful cancellation returns the cancelled state until expiry.
+      operationId: cancelKnowledgeUpload
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/UploadJobStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UploadJobNotFound" }
+        "409": { $ref: "#/components/responses/UploadJobConflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/admin/knowledge/uploads/{upload_id}/parts/{index}:
+    parameters:
+      - $ref: "#/components/parameters/UploadIdPath"
+      - name: index
+        in: path
+        required: true
+        description: Zero-based transfer part number.
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 2097151
+    put:
+      summary: Send the next part or replay the bytes of an accepted part
+      description: >
+        Use the advertised part size, except for the last part which contains the
+        exact remaining bytes. An identical replay returns current progress. Replaying
+        a committed job returns its receipt.
+      operationId: putKnowledgeUploadPart
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200": { $ref: "#/components/responses/UploadJobStatus" }
+        "400": { $ref: "#/components/responses/KnowledgeBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UploadJobNotFound" }
+        "409": { $ref: "#/components/responses/UploadJobConflict" }
+        "413":
+          description: Raw part exceeds 8,192 bytes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/admin/knowledge/uploads/{upload_id}/seal:
+    parameters:
+      - $ref: "#/components/parameters/UploadIdPath"
+    post:
+      summary: Freeze a complete transfer and start validation
+      description: A retry of an accepted seal returns the current job state.
+      operationId: sealKnowledgeUpload
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/UploadJobStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UploadJobNotFound" }
+        "409": { $ref: "#/components/responses/UploadJobConflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/admin/knowledge/uploads/{upload_id}/advance:
+    parameters:
+      - $ref: "#/components/parameters/UploadIdPath"
+    post:
+      summary: Perform one bounded step from the expected checkpoint
+      description: >
+        Repeat with the checkpoint from each response until the job commits or fails.
+        Retrying a completed checkpoint returns current progress or the same commit
+        receipt. A validation failure returns a failed job with bounded diagnostics.
+      operationId: advanceKnowledgeUpload
+      tags: [knowledge]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [checkpoint]
+              additionalProperties: false
+              properties:
+                checkpoint: { $ref: "#/components/schemas/UploadCheckpoint" }
+      responses:
+        "200": { $ref: "#/components/responses/UploadJobStatus" }
+        "400": { $ref: "#/components/responses/KnowledgeBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UploadJobNotFound" }
+        "409": { $ref: "#/components/responses/UploadJobConflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/admin/knowledge/releases:
     get:
       summary: List knowledge releases and the active release
@@ -1420,6 +1599,26 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /v1/admin/ai-quota:
+    get:
+      operationId: getAiQuota
+      summary: View the Clef reservation budget (owner only)
+      tags: [readings]
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Current application quota
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiQuota"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/OwnerOnly"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/admin/readings:
     get:
       summary: List recent customer readings (owner)
@@ -1500,6 +1699,24 @@ paths:
           $ref: "#/components/responses/Unavailable"
 components:
   responses:
+    UploadJobStatus:
+      description: Current job status or commit receipt
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/UploadJob" }
+    UploadJobNotFound:
+      description: The job is missing, expired, or owned by another actor. Code `NOT_FOUND`.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    UploadJobConflict:
+      description: >
+        Code `CONFLICT`. The idempotency intent, bounds on unfinished jobs, expected part
+        or checkpoint, replay bytes, job state, or release/source version prevents the
+        operation. Progress or a committed receipt may be included in details.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
     BadRequest:
       description: >
         Validation failed; nothing changed. Codes: `VALIDATION_FAILED` (unknown field,
@@ -1592,6 +1809,13 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
   parameters:
+    UploadIdPath:
+      name: upload_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     ReleaseIdPath:
       name: id
       in: path
@@ -1604,6 +1828,68 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    UploadCheckpoint:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740991
+      description: Server-issued progress ordinal.
+    UploadStart:
+      type: object
+      required: [idempotency_key, release_id, payload_bytes, sha256]
+      additionalProperties: false
+      not:
+        required: [revision, source]
+        properties:
+          revision: { type: integer }
+          source: { type: string }
+      properties:
+        idempotency_key:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+        release_id: { $ref: "#/components/schemas/ReleaseId" }
+        payload_bytes:
+          type: integer
+          minimum: 1
+          maximum: 2097152
+        sha256:
+          type: string
+          pattern: "^[A-Fa-f0-9]{64}$"
+        revision:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 9007199254740990
+            - type: "null"
+        source:
+          oneOf:
+            - $ref: "#/components/schemas/ReleaseId"
+            - type: "null"
+    UploadJob:
+      type: object
+      additionalProperties: false
+      required: [upload_id, release_id, state, expires_at, payload_bytes, part_bytes, accepted_bytes, next_part, checkpoint, diagnostics, committed_revision]
+      properties:
+        upload_id: { type: string, format: uuid }
+        release_id: { $ref: "#/components/schemas/ReleaseId" }
+        state:
+          type: string
+          enum: [receiving, validating, verified, committed, cancelled, failed]
+        expires_at:
+          type: integer
+          description: Unix timestamp in seconds.
+        payload_bytes: { type: integer, minimum: 1, maximum: 2097152 }
+        part_bytes: { type: integer, minimum: 1, maximum: 8192 }
+        accepted_bytes: { type: integer, minimum: 0, maximum: 2097152 }
+        next_part: { type: integer, minimum: 0, maximum: 2097152 }
+        checkpoint: { $ref: "#/components/schemas/UploadCheckpoint" }
+        diagnostics:
+          type: array
+          maxItems: 1
+          items: { $ref: "#/components/schemas/Diagnostic" }
+        committed_revision:
+          oneOf:
+            - $ref: "#/components/schemas/Revision"
+            - type: "null"
     HealthResponse:
       type: object
       required: [status, d1, r2]
@@ -2260,6 +2546,29 @@ components:
           type: boolean
         needs_owner:
           type: boolean
+    AiQuota:
+      type: object
+      description: |
+        Application ledger at as_of (Unix seconds), not account-wide provider usage.
+        Amounts in Neurons. Settled totals and count cover today UTC. Pending count
+        includes yesterday's pending holds before 00:05 UTC. verified_usage indicates
+        whether the active policy defines a usage mapping. calls_available is the
+        number of full reservations the budget permits, zero when closed.
+      required: [as_of, policy, mode, limit, settled_today, pending_today, carried, pending_count, settled_count, remaining, per_call, calls_available, verified_usage]
+      properties:
+        as_of: { type: integer, minimum: 0 }
+        policy: { type: [string, "null"] }
+        mode: { type: string, enum: [closed, typed, predefined_only] }
+        limit: { type: integer, minimum: 0 }
+        settled_today: { type: integer, minimum: 0 }
+        pending_today: { type: integer, minimum: 0 }
+        carried: { type: integer, minimum: 0 }
+        pending_count: { type: integer, minimum: 0 }
+        settled_count: { type: integer, minimum: 0 }
+        remaining: { type: integer, minimum: 0 }
+        per_call: { type: [integer, "null"], minimum: 1 }
+        calls_available: { type: integer, minimum: 0 }
+        verified_usage: { type: boolean }
     ReadingList:
       type: object
       required: [readings]

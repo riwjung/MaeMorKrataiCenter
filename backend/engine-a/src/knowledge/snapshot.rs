@@ -85,7 +85,7 @@ impl ReleaseSnapshot {
 fn invalid(record: &str, field: &str) -> Diagnostic {
     Diagnostic::new(DiagnosticCode::InvalidValue, record, field)
 }
-fn text_ok(v: Option<&str>, record: &str, field: &str) -> Result<(), Diagnostic> {
+pub(super) fn text_ok(v: Option<&str>, record: &str, field: &str) -> Result<(), Diagnostic> {
     if v.is_some_and(|s| s.len() > 4096 || s.trim().is_empty()) {
         Err(invalid(record, field))
     } else {
@@ -105,7 +105,7 @@ fn insert<K: Ord, V>(
         Ok(())
     }
 }
-fn reference(valid: bool, record: &str, field: &str) -> Result<(), Diagnostic> {
+pub(super) fn reference(valid: bool, record: &str, field: &str) -> Result<(), Diagnostic> {
     if valid {
         Ok(())
     } else {
@@ -129,29 +129,7 @@ fn checked_row(
     texts.sort_by(|a, b| a.status_key.cmp(&b.status_key));
     let mut entries = BTreeMap::new();
     for t in texts {
-        reference(
-            match &t.status_key {
-                Some(s) => category == Category::Love && doc.supports_status(s),
-                None => category != Category::Love,
-            },
-            &record,
-            "status_key",
-        )?;
-        let name = text_record(key, t.status_key.as_ref());
-        for x in [&mut t.condition, &mut t.person_trait] {
-            if x.as_deref() == Some("") {
-                *x = None;
-            }
-        }
-        for (field, value) in [
-            ("keyword", &t.keyword),
-            ("meaning", &t.meaning),
-            ("condition", &t.condition),
-            ("person_trait", &t.person_trait),
-            ("advice", &t.advice),
-        ] {
-            text_ok(value.as_deref(), &name, field)?;
-        }
+        let name = check_card_text(&record, category, t, |status| doc.supports_status(status))?;
         insert(
             &mut entries,
             t.status_key.clone(),
@@ -166,39 +144,56 @@ fn checked_row(
     })
 }
 
-pub fn parse_release_json(input: &[u8]) -> Result<ReleaseSnapshot, Vec<Diagnostic>> {
-    parse(input).map_err(|d| vec![d])
+pub(super) fn check_card_text(
+    row_record: &str,
+    category: Category,
+    text: &mut CardText,
+    has_status: impl FnOnce(&StatusKey) -> bool,
+) -> Result<String, Diagnostic> {
+    reference(
+        match &text.status_key {
+            Some(status) => category == Category::Love && has_status(status),
+            None => category != Category::Love,
+        },
+        row_record,
+        "status_key",
+    )?;
+    let record = text_record(row_record, text.status_key.as_ref());
+    for field in [&mut text.condition, &mut text.person_trait] {
+        if field.as_deref() == Some("") {
+            *field = None;
+        }
+    }
+    for (field, value) in [
+        ("keyword", &text.keyword),
+        ("meaning", &text.meaning),
+        ("condition", &text.condition),
+        ("person_trait", &text.person_trait),
+        ("advice", &text.advice),
+    ] {
+        text_ok(value.as_deref(), &record, field)?;
+    }
+    Ok(record)
 }
-fn parse(input: &[u8]) -> Result<ReleaseSnapshot, Diagnostic> {
+
+pub fn parse_release_json(input: &[u8]) -> Result<ReleaseSnapshot, Vec<Diagnostic>> {
+    parse(input, true).map_err(|d| vec![d])
+}
+
+/// Validate an upload that has no evidence to carry forward.
+pub fn validate_release_json(input: &[u8]) -> Result<ReleaseId, Vec<Diagnostic>> {
+    parse(input, false)
+        .map(|snapshot| snapshot.id)
+        .map_err(|d| vec![d])
+}
+
+fn parse(input: &[u8], build_artifacts: bool) -> Result<ReleaseSnapshot, Diagnostic> {
     if input.len() > 16 * 1024 * 1024 {
         return Err(invalid("input", "bytes"));
     }
     let mut de = serde_json::Deserializer::from_slice(input);
-    let mut d: Document = serde_path_to_error::deserialize(&mut de).map_err(|e| {
-        // Serde paths may contain hostile member names. Emit schema names and array offsets only.
-        let mut record = String::from("input");
-        let mut field = String::from("json");
-        for segment in e.path().iter() {
-            match segment {
-                Segment::Seq { index } => {
-                    record.push_str(&format!("/{index}"));
-                    field = "json".into();
-                }
-                Segment::Map { key } if MEMBER_NAMES.contains(&key.as_str()) => {
-                    record.push('/');
-                    record.push_str(key);
-                    field = key.clone();
-                }
-                _ => {}
-            }
-        }
-        let code = if e.inner().to_string().starts_with("duplicate field `") {
-            DiagnosticCode::DuplicateKey
-        } else {
-            DiagnosticCode::InvalidValue
-        };
-        Diagnostic::new(code, record, field)
-    })?;
+    let mut d: Document = serde_path_to_error::deserialize(&mut de)
+        .map_err(|error| typed_diagnostic(error, "input".to_owned(), "json".to_owned()))?;
     de.end().map_err(|_| invalid("input", "json"))?;
     super::shape::check(input)?;
     if d.schema_version != 1 {
@@ -294,12 +289,14 @@ fn parse(input: &[u8]) -> Result<ReleaseSnapshot, Diagnostic> {
         text_ok(v.text.as_deref(), &r, "text")?;
         insert(&mut s.verdicts, (ctx, v.level), v.text.clone(), &r, "level")?;
     }
-    s.digests = build_digests(&d).map_err(|_| invalid("input", "json"))?;
-    s.canonical = serde_json::to_vec(&d).map_err(|_| invalid("input", "json"))?;
+    if build_artifacts {
+        s.digests = build_digests(&d).map_err(|_| invalid("input", "json"))?;
+        s.canonical = serde_json::to_vec(&d).map_err(|_| invalid("input", "json"))?;
+    }
     Ok(s)
 }
 
-const MEMBER_NAMES: &[&str] = &[
+pub(super) const MEMBER_NAMES: &[&str] = &[
     "schema_version",
     "release_id",
     "cards",
@@ -342,3 +339,31 @@ const MEMBER_NAMES: &[&str] = &[
     "middle",
     "high",
 ];
+
+pub(super) fn typed_diagnostic(
+    error: serde_path_to_error::Error<serde_json::Error>,
+    mut record: String,
+    mut field: String,
+) -> Diagnostic {
+    // Serde paths may contain hostile member names. Emit schema names and array offsets only.
+    for segment in error.path().iter() {
+        match segment {
+            Segment::Seq { index } => {
+                record.push_str(&format!("/{index}"));
+                field = "json".into();
+            }
+            Segment::Map { key } if MEMBER_NAMES.contains(&key.as_str()) => {
+                record.push('/');
+                record.push_str(key);
+                field = key.clone();
+            }
+            _ => {}
+        }
+    }
+    let code = if error.inner().to_string().starts_with("duplicate field `") {
+        DiagnosticCode::DuplicateKey
+    } else {
+        DiagnosticCode::InvalidValue
+    };
+    Diagnostic::new(code, record, field)
+}

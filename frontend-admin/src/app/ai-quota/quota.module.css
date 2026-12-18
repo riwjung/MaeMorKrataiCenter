@@ -1,0 +1,10 @@
+.summary { overflow-wrap: anywhere; }
+.summary h2 { font-size: 1.15rem; margin: 0; }
+.summary strong { font-size: 2rem; color: var(--accent); }
+.summary p:last-child { margin-bottom: 0; }
+.warning { background: #fff5df; color: var(--warn); border-radius: 8px; padding: 10px 14px; }
+.summary section > svg { display: block; width: 100%; height: 12px; border-radius: 6px; }
+.summary dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; margin-bottom: 0; }
+.summary dt { color: var(--muted); }
+.summary dt svg { margin-right: 8px; }
+.summary dd { margin: 2px 0 0 18px; font-size: 1.3rem; font-weight: 600; }

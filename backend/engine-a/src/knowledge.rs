@@ -11,3 +11,5 @@ mod snapshot;
 mod wire;
 pub use snapshot::*;
 pub use wire::CardText;
+pub mod upload_json;
+pub mod upload_records;

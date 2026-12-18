@@ -484,3 +484,27 @@ fn trace_read_that_cannot_record_its_audit_returns_nothing() {
     assert!(reply.2.get("stages").is_none());
     assert_eq!(app.audit_count(), 0);
 }
+
+#[test]
+fn quota_is_private_owner_only_and_read_only() {
+    let app = app();
+    let path = "/v1/admin/ai-quota";
+    assert_error(
+        &app.get(path, None),
+        StatusCode::UNAUTHORIZED,
+        "UNAUTHORIZED",
+    );
+    assert_error(
+        &app.get(path, Some(&app.token("u-admin", Role::Admin))),
+        StatusCode::FORBIDDEN,
+        "FORBIDDEN",
+    );
+    let (status, headers, body) = app.get(path, Some(&app.owner()));
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(body["limit"], 8000);
+    assert_eq!(body["remaining"], 8000);
+    assert_eq!(body["calls_available"], 0);
+    assert!(body["policy"].is_null());
+    assert_eq!(app.audit_count(), 0);
+}

@@ -21,6 +21,7 @@ struct Fixture {
     result: Result<Value, ClefError>,
     has_room: Result<bool, AdmissionError>,
     issuance_error: Option<StoreError>,
+    reservation_day: u32,
     model_calls: AtomicUsize,
     limiter_calls: AtomicUsize,
     settled: AtomicUsize,
@@ -35,6 +36,7 @@ impl Fixture {
             result: Ok(cleared()),
             has_room: Ok(true),
             issuance_error: None,
+            reservation_day: 20_000,
             model_calls: 0.into(),
             limiter_calls: 0.into(),
             settled: 0.into(),
@@ -101,7 +103,7 @@ impl IntakeAdmission for Fixture {
         assert_eq!(upper_bound.neurons(), 1431);
         Ok(self
             .has_room?
-            .then(|| ClefReservation::for_id(Uuid::nil(), 20_000)))
+            .then(|| ClefReservation::for_id(Uuid::nil(), self.reservation_day)))
     }
 
     async fn settle_clef(
@@ -323,9 +325,12 @@ fn bounded_call_creates_only_a_grant_and_keeps_question_out_of_authority() {
 fn unproved_cost_and_admission_errors_skip_provider_while_deadline_keeps_charge() {
     let mut blocked = Fixture::new(Some(typed_policy(true)));
     blocked.has_room = Err(AdmissionError);
+    let mut stale = Fixture::new(Some(typed_policy(true)));
+    stale.reservation_day -= 1;
     let mut late = Fixture::new(Some(typed_policy(true)));
     late.result = Err(ClefError::Deadline);
     for (fixture, calls) in [
+        (stale, 0),
         (Fixture::new(Some(typed_policy(false))), 0),
         (blocked, 0),
         (late, 1),

@@ -11,6 +11,7 @@ use d1_local::{D1Local, Row};
 use std::collections::{BTreeSet, VecDeque};
 use std::future::Future;
 use std::pin::pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
 
@@ -31,6 +32,7 @@ pub fn block_on<F: Future>(fut: F) -> F::Output {
 /// its own statement, simulating a concurrent writer between the store's read and write.
 pub struct LocalSql {
     pub db: D1Local,
+    pub batches: AtomicUsize,
     pub races: Mutex<VecDeque<String>>,
 }
 
@@ -39,6 +41,7 @@ impl LocalSql {
     pub fn migrated(name: &str) -> Self {
         Self {
             db: D1Local::migrated(name),
+            batches: AtomicUsize::new(0),
             races: Mutex::new(VecDeque::new()),
         }
     }
@@ -47,6 +50,7 @@ impl LocalSql {
 #[async_trait]
 impl KnowledgeSql for LocalSql {
     async fn batch(&self, stmts: Vec<Stmt>) -> Result<Vec<Vec<String>>, SqlFailure> {
+        self.batches.fetch_add(1, Ordering::Relaxed);
         if stmts
             .iter()
             .any(|stmt| stmt.sql.contains("knowledge_write_guard"))

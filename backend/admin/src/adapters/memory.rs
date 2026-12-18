@@ -4,6 +4,8 @@ use crate::adapters::memory_readings::MemoryReadings;
 use crate::auth::jwt::PublicJwk;
 use crate::config::{AppConfig, Environment};
 use crate::error::AppError;
+use crate::knowledge::upload_api::{StartUpload, UploadJobs, UploadStatus};
+use crate::master_data::write::WriteCtx;
 use crate::ports::{
     AppPorts, AuditEventInput, AuthRepo, Clock, JwksKeyRecord, RateLimitPort, RefreshOutcome,
     SecretStore, SessionRecord, StorageProbe, UserRecord,
@@ -75,8 +77,52 @@ impl MemoryStore {
             master_data: self.master_data.clone(),
             knowledge: self.knowledge.clone(),
             readings: self.readings.clone(),
+            uploads: Arc::new(UnavailableUploads),
         }
     }
+}
+
+struct UnavailableUploads;
+
+#[async_trait]
+impl UploadJobs for UnavailableUploads {
+    async fn start(&self, _: &WriteCtx, _: StartUpload) -> Result<UploadStatus, AppError> {
+        Err(no_upload_storage())
+    }
+
+    async fn list(&self, _: &WriteCtx) -> Result<Vec<UploadStatus>, AppError> {
+        Err(no_upload_storage())
+    }
+
+    async fn get(&self, _: &WriteCtx, _: &str) -> Result<UploadStatus, AppError> {
+        Err(no_upload_storage())
+    }
+
+    async fn put_part(
+        &self,
+        _: &WriteCtx,
+        _: &str,
+        _: usize,
+        _: Vec<u8>,
+    ) -> Result<UploadStatus, AppError> {
+        Err(no_upload_storage())
+    }
+
+    async fn seal(&self, _: &WriteCtx, _: &str) -> Result<UploadStatus, AppError> {
+        Err(no_upload_storage())
+    }
+
+    async fn advance(&self, _: &WriteCtx, _: &str, _: u64) -> Result<UploadStatus, AppError> {
+        Err(no_upload_storage())
+    }
+
+    async fn cancel(&self, _: &WriteCtx, _: &str) -> Result<UploadStatus, AppError> {
+        Err(no_upload_storage())
+    }
+}
+
+fn no_upload_storage() -> AppError {
+    AppError::service_unavailable("No upload store in the memory adapter.")
 }
 
 #[async_trait]

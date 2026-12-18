@@ -4,12 +4,16 @@
 pub mod audit;
 pub mod error;
 pub mod guard;
-mod hex;
+pub mod hex;
 pub mod publish;
 pub mod read;
 pub mod release;
 pub mod review;
 pub mod stmt;
+pub mod upload_checkpoint;
+pub mod upload_parts;
+pub mod upload_promotion;
+pub mod upload_validation;
 pub mod write;
 
 pub use audit::{Audit, AuditActor};

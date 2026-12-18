@@ -1,4 +1,7 @@
-use super::{wire::Document, Category, ReleaseSnapshot, RowKey};
+use super::{
+    wire::{Document, WireRules},
+    CardText, Category, ReleaseSnapshot, RowKey,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -101,7 +104,7 @@ fn group_of(record: &str) -> Option<ConfirmGroup> {
     category.parse().ok().map(ConfirmGroup::Category)
 }
 
-fn add<T: Serialize>(
+pub(super) fn add<T: Serialize>(
     digests: &mut FieldDigests,
     record: &str,
     field: &str,
@@ -129,15 +132,54 @@ fn add<T: Serialize>(
     Ok(())
 }
 
-pub(super) fn text_record(row: &RowKey, status: Option<&super::StatusKey>) -> String {
+pub(super) fn text_record(
+    row: impl std::fmt::Display,
+    status: Option<&super::StatusKey>,
+) -> String {
     format!(
         "{row}/texts/{}",
         status.map_or("default", super::StatusKey::as_str)
     )
 }
 
+pub(super) fn add_card_text(
+    digests: &mut FieldDigests,
+    record: &str,
+    text: &CardText,
+) -> Result<(), serde_json::Error> {
+    for (field, value) in [
+        ("keyword", &text.keyword),
+        ("meaning", &text.meaning),
+        ("condition", &text.condition),
+        ("person_trait", &text.person_trait),
+        ("advice", &text.advice),
+    ] {
+        add(digests, record, field, value.as_deref())?;
+    }
+    Ok(())
+}
+
+pub(super) fn add_rules(
+    digests: &mut FieldDigests,
+    rules: &WireRules,
+) -> Result<(), serde_json::Error> {
+    add(
+        digests,
+        "rules",
+        "four_weights",
+        rules.four_weights.as_ref(),
+    )?;
+    add(
+        digests,
+        "rules",
+        "turn_weights",
+        rules.turn_weights.as_ref(),
+    )?;
+    add(digests, "rules", "bounds", rules.bounds.as_ref())
+}
+
 pub(super) fn build_digests(doc: &Document) -> Result<FieldDigests, serde_json::Error> {
-    use super::{CardText, ContextKey, Score};
+    use super::{ContextKey, Score};
 
     let mut digests = FieldDigests::new();
     for item in &doc.cards {
@@ -164,32 +206,15 @@ pub(super) fn build_digests(doc: &Document) -> Result<FieldDigests, serde_json::
             Some(item.mode),
         )?;
     }
-    add(
-        &mut digests,
-        "rules",
-        "four_weights",
-        doc.rules.four_weights.as_ref(),
-    )?;
-    add(
-        &mut digests,
-        "rules",
-        "turn_weights",
-        doc.rules.turn_weights.as_ref(),
-    )?;
-    add(&mut digests, "rules", "bounds", doc.rules.bounds.as_ref())?;
+    add_rules(&mut digests, &doc.rules)?;
     let mut row = |key: RowKey, score: Option<Score>, texts: &[CardText]| {
         add(&mut digests, &key.record(), "score", score)?;
         for text in texts {
-            let record = text_record(&key, text.status_key.as_ref());
-            for (field, value) in [
-                ("keyword", &text.keyword),
-                ("meaning", &text.meaning),
-                ("condition", &text.condition),
-                ("person_trait", &text.person_trait),
-                ("advice", &text.advice),
-            ] {
-                add(&mut digests, &record, field, value.as_deref())?;
-            }
+            add_card_text(
+                &mut digests,
+                &text_record(&key, text.status_key.as_ref()),
+                text,
+            )?;
         }
         Ok::<(), serde_json::Error>(())
     };

@@ -19,8 +19,17 @@ use serde::Serialize;
 
 pub fn routes() -> Router<AppPorts> {
     Router::new()
+        .route("/v1/admin/ai-quota", get(ai_quota))
         .route("/v1/admin/readings", get(list_readings))
         .route("/v1/admin/readings/{id}", get(open_reading))
+}
+
+async fn ai_quota(
+    RequireOwner(_caller): RequireOwner,
+    State(ports): State<AppPorts>,
+    Extension(req_id): Extension<RequestId>,
+) -> Response {
+    respond(StatusCode::OK, ports.readings.quota().await, &req_id)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

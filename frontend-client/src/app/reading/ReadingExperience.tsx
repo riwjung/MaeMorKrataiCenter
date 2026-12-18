@@ -1,122 +1,138 @@
 'use client';
+
 import Link from 'next/link';
-import {useEffect, useMemo, useReducer, useRef, useState} from 'react';
-import {createReading, initialSession, placedCards, sessionReducer, shuffleDeck, type Category, type ReadingRequest} from '../../lib/reading';
+import {useEffect, useReducer, useRef, useState} from 'react';
+import {initialSession, sessionReducer} from '../../lib/reading';
+import {categoryLabel, intentLabel, positionLabel, readingApi, ReadingError, type Saved, type StageText} from '../../lib/reading-api';
 import {useMasterData} from '../../lib/master-data';
-import {ShuffleDeck, Table} from './Table';
+import {Face, ShuffleDeck, Table} from './Table';
 import {DeckScene, type DeckPhase} from './DeckScene';
-import {AnimatedRabbit} from './Motion';
-import {WelcomeCards} from './CardVisual';
+import {insight, type ReadingContext} from '../../lib/reading-insight';
+import {ReadingSetup} from './ReadingSetup';
 import './reading.css';
 import './motion.css';
 
+type Session = {reading: Saved; bearer: string; context: ReadingContext};
+
 export default function ReadingPage() {
-  const data = useMasterData();
-  const {categories, situations, suggestions, loveLabels: contexts} = data.config;
-  const [session, dispatch] = useReducer(sessionReducer, initialSession);
-  const [category, setCategory] = useState<Category>('love');
-  const [situation, setSituation] = useState<string>(contexts[0]);
-  const [question, setQuestion] = useState('');
+  const [session, setSession] = useState<Session | null>(null);
   const [systemReduced, setReduced] = useState(false);
   const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(media.matches);
+    update(); media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const reduced = systemReduced || paused;
-  const [error, setError] = useState('');
-  const [webgl, setWebgl] = useState(true);
-  const title = useRef<HTMLHeadingElement>(null);
-  const stage = session.phase;
-  const setup = stage==='topic' || stage==='question';
-  const shuffling = stage==='shuffling' || stage==='gathering';
-  // The WebGL deck owns shuffle → spread unless motion is reduced or WebGL is unavailable.
-  const deck3d = webgl && !reduced;
-  const categoryLabel = categories.find(c=>c.id===category)!.label;
-  const request: ReadingRequest = useMemo(()=>({category,situation,question:question.trim(),spread:'past-present-future'}),[category,situation,question]);
-  const result = useMemo(()=>session.unlocked?createReading(request,placedCards(session),data):null,[session.unlocked,request,session,data]);
-  const openedCount = session.opened.filter(Boolean).length;
-  useEffect(()=>{
-    const media=matchMedia('(prefers-reduced-motion: reduce)');
-    const update=()=>setReduced(media.matches);update();media.addEventListener('change',update);
-    return ()=>media.removeEventListener('change',update);
-  },[]);
-  useEffect(()=>{
-    title.current?.focus({preventScroll:true});
-    if (['topic','question','shuffling','reading'].includes(stage)) window.scrollTo({top:0,behavior:'instant'});
-  },[stage]);
-  useEffect(()=>{
-    // Warm the WebGL deck while the question is being written, so the shuffle opens in 3D right away.
-    if(stage==='question' && deck3d) import('three').catch(()=>{});
-  },[stage,deck3d]);
-  useEffect(()=>{
-    if(stage!=='revealing') return;
-    const timer=setTimeout(()=>dispatch({type:'NEXT_REVEAL'}),reduced?0:700);
-    return ()=>clearTimeout(timer);
-  },[stage,openedCount,reduced]);
-  function changeCategory(next:Category) {
-    setCategory(next);setSituation(situations[next][0]);
-    // Preserve a personal question; discard a suggestion belonging to the previous category.
-    if(suggestions[category].includes(question))setQuestion('');
-  }
-  function start() {
-    try {dispatch({type:'START',deck:shuffleDeck()});setError('');}
-    catch {setError('เตรียมสำรับไม่สำเร็จ กรุณาลองอีกครั้งในเบราว์เซอร์ที่รองรับ');}
-  }
-  function reset() {dispatch({type:'RESET'});setQuestion('');setError('');}
-  const step=setup?1:shuffling?2:['spreading','selecting'].includes(stage)?3:4;
-  const heading=stage==='topic'?'วันนี้มีเรื่องอะไร\nอยู่ในใจคุณ?':stage==='question'?'เล่าให้กระต่ายฟัง\nอีกสักนิด':stage==='shuffling'?'กระต่ายกำลังสับไพ่ให้คุณ':stage==='gathering'?'เก็บคำถามไว้ในใจสักครู่':stage==='spreading'?'ไพ่ของคุณกำลังเรียงตัว':stage==='selecting'?'ให้ความรู้สึกพาคุณเลือก':stage==='revealing'?'ค่อย ๆ เปิดเรื่องราวของคุณ':stage==='locked'?'ไพ่ทั้งสามใบของคุณ': 'เรื่องราวจากไพ่ของคุณ';
-  return <main className="ritual" data-phase={stage} data-reduced={reduced}>
-    <header className="ritual-header"><Link className="ritual-home" href="/" aria-label="กลับหน้าแรกแม่หมอกระต่าย"><span aria-hidden="true">←</span><span>MaeMorKratai<small>ห้องไพ่ใต้แสงจันทร์</small></span></Link><span className="ritual-edition">THREE CARDS, A LITTLE CLARITY <span aria-hidden="true">✧</span></span><button className="ritual-motion-toggle" aria-pressed={paused} onClick={()=>setPaused(!paused)} disabled={systemReduced}>{systemReduced?'ลดการเคลื่อนไหวตามอุปกรณ์':paused?'เล่นภาพเคลื่อนไหว':'หยุดภาพเคลื่อนไหว'}</button></header>
-    <div className="ritual-progress" aria-label={`ขั้นตอนที่ ${step} จาก 4`}>
-      {['ตั้งคำถาม','สับไพ่','เลือก 3 ใบ','เปิดเรื่องราว'].map((label,i)=><span key={label} aria-current={step===i+1?'step':undefined} className={step>=i+1?'is-active':''}><b>{String(i+1).padStart(2,'0')}</b>{label}</span>)}
-    </div>
-    {setup ? <section className={'ritual-setup '+(stage==='question'?'is-question':'')}>
-      <div className="ritual-conversation">
-        {stage==='question' && <button className="ritual-back" onClick={()=>dispatch({type:'TOPIC'})}>← กลับไปเลือกหมวด</button>}
-        <p className="ritual-eyebrow">A QUIET MOMENT, JUST FOR YOU</p>
-        <h1 ref={title} tabIndex={-1}>{heading}</h1>
-        <p className="ritual-intro">{stage==='topic'?'พักความวุ่นวายไว้ข้างนอก แล้วค่อย ๆ เลือกเรื่องที่อยากมองให้ชัดขึ้น':'ไม่ต้องมีคำถามที่สมบูรณ์แบบ แค่เริ่มจากสิ่งที่คุณรู้สึกตอนนี้'}</p>
-        {stage==='topic' ? <>
-          <div className="ritual-categories" role="group" aria-label="เลือกหมวดคำถาม">{categories.map(c=><button key={c.id} className={category===c.id?'is-selected':''} aria-pressed={category===c.id} onClick={()=>changeCategory(c.id)}><span className="ritual-topic-icon" aria-hidden="true">{c.icon}</span><span><strong>{c.label}</strong><small>{c.hint}</small></span><span className="ritual-topic-check" aria-hidden="true">{category===c.id?'✓':'↗'}</span></button>)}</div>
-          <label className="ritual-label" htmlFor="reading-question">หรือเล่าเรื่องที่อยู่ในใจ <span>ไม่บังคับ</span></label>
-          <textarea id="reading-question" rows={2} maxLength={600} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="เล่าเรื่องที่อยู่ในใจ…"/>
-          {category!=='love' && <p className="ritual-demo-note">ตัวอย่างประสบการณ์ · หมวดนี้ยังรอความรู้จากแม่หมอกระต่าย</p>}
-          <button className="ritual-primary ritual-continue" onClick={()=>dispatch({type:'QUESTION'})}>ไปต่อ · {categoryLabel} <span aria-hidden="true">→</span></button>
-        </> : <>
-          <p className="ritual-category-badge">{categoryLabel}{category!=='love'?' · ตัวอย่างประสบการณ์':''}</p>
-          <fieldset className="ritual-situations"><legend>{category==='love'?'ตอนนี้หัวใจของคุณอยู่ตรงไหน?':'ตอนนี้คุณอยากมองเรื่องไหน?'}</legend><div>{situations[category].map(s=><button key={s} type="button" aria-pressed={situation===s} className={situation===s?'is-selected':''} onClick={()=>setSituation(s)}>{s}</button>)}</div></fieldset>
-          <label className="ritual-label" htmlFor="detail-question">คำถามของคุณ <span>เว้นว่างแล้วตั้งคำถามในใจได้</span></label>
-          <textarea id="detail-question" rows={2} maxLength={600} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="เล่าเรื่องที่อยู่ในใจ…"/>
-          <div className="ritual-suggestions"><p>หรือเริ่มจากคำถามนี้</p>{suggestions[category].map(q=><button key={q} aria-pressed={question===q} onClick={()=>setQuestion(q)}>{q}<span aria-hidden="true">↗</span></button>)}</div>
-          <button className="ritual-primary ritual-continue" onClick={start}>พร้อมแล้ว ให้กระต่ายสับไพ่ <span aria-hidden="true">✧</span></button>
-          {error && <p role="alert" className="ritual-demo-note">{error}</p>}
-        </>}
-        <p className="ritual-private">ไม่ต้องกรอกชื่อหรือวันเกิด · คำถามอยู่เฉพาะในหน้านี้</p>
-      </div>
-      <aside className="ritual-welcome-art" aria-label="โลกของแม่หมอกระต่าย"><span className="ritual-art-top">THE MOONLIT ROOM</span><div className="ritual-arch"><AnimatedRabbit size="portrait" motion={!reduced}/></div><span className="ritual-art-star" aria-hidden="true">✧</span><WelcomeCards motion={!reduced}/><p>ไพ่สามใบ เรื่องราวหนึ่งเรื่อง</p><small>อดีต · ปัจจุบัน · อนาคต</small></aside>
-    </section> : <section className="ritual-experience">
-      <div className="ritual-mascot"><AnimatedRabbit motion={!reduced} reaction={session.slots.filter(Boolean).length}/><span aria-hidden="true">✧</span></div>
-      <p className="ritual-category-badge">{categoryLabel} <span>·</span> {situation}</p>
-      <h1 ref={title} tabIndex={-1}>{heading}</h1>
-      <p className="ritual-question">{request.question?`“${request.question}”`:'เก็บคำถามไว้ในใจ แล้วเริ่มเมื่อคุณพร้อม'}</p>
-      {shuffling ? <>
-        <ShuffleDeck stopping={stage==='gathering'} reduced={reduced} external={deck3d} onStop={()=>dispatch({type:'STOP'})} onGathered={()=>dispatch({type:'GATHERED'})}/>
-        <p className="ritual-shuffle-hint">{stage==='shuffling'?'แตะสำรับเมื่อคุณพร้อม':'กำลังรวมสำรับ แล้วกางไพ่ให้คุณ…'}</p>
-        <button className="ritual-primary ritual-stop" disabled={stage==='gathering'} onClick={()=>dispatch({type:'STOP'})}>หยุดสับไพ่ <span aria-hidden="true">✧</span></button>
-        {stage==='shuffling'&&<button className="ritual-back" onClick={()=>dispatch({type:'EDIT'})}>← กลับไปแก้คำถาม</button>}
-      </> : <>
-        <Table session={session} reduced={reduced} external={deck3d} onPick={(id,slot)=>dispatch({type:'PICK',id,slot})} onRemove={id=>dispatch({type:'REMOVE',id})} onOpen={slot=>dispatch({type:'OPEN',slot})} onReveal={()=>{dispatch({type:'REVEAL'});dispatch({type:'NEXT_REVEAL'});}} onSpread={()=>dispatch({type:'SPREAD'})}/>
-        {stage==='selecting' && <button className="ritual-back ritual-edit" onClick={()=>dispatch({type:'EDIT'})}>← แก้คำถามและเริ่มสำรับใหม่</button>}
-        {stage==='revealing' && <p className="ritual-reveal-status" role="status">เปิดไพ่แล้ว {openedCount} / 3 ใบ</p>}
-        {stage==='locked' && <div className="ritual-unlock"><span className="ritual-unlock-star" aria-hidden="true">✧</span><p className="ritual-eyebrow">YOUR STORY IS READY TO UNFOLD</p><h2>สามช่วงเวลา เชื่อมเป็นเรื่องของคุณ</h2><p>มองความหมายรายใบ แล้วค่อย ๆ อ่านภาพรวมไปด้วยกัน</p><button className="ritual-primary" onClick={()=>dispatch({type:'UNLOCK'})}>ปลดล็อกคำอ่านฉบับเต็ม <span aria-hidden="true">→</span></button><small>ปลดล็อกแบบสาธิต · ไม่มีการชำระเงินจริง</small></div>}
-        {result && <section className="ritual-result" aria-label="คำอ่านฉบับเต็ม">
-          <p className="ritual-demo-banner">ร่างทดลอง · {category==='love'?'ความหมายรายใบจากคลังเดิมยังรอทบทวน ส่วนการเชื่อมสามช่วงเวลาเป็นตัวอย่าง':'หมวดนี้ยังไม่มีคำอ่านของเจ้าของ แสดงตัวอย่างหน้าผลลัพธ์เท่านั้น'}</p>
-          <div className="ritual-reading-entries">{result.entries.map((entry,i)=><article key={entry.id} data-reading-id={entry.id}><span className="ritual-reading-number">0{i+1} / {entry.position}</span><h2>{entry.name}</h2><p>{entry.text}</p>{entry.source&&<details><summary>ที่มาของความหมาย</summary><p>แชทที่เจ้าของให้ · ข้อความ {entry.source.message} · บรรทัด {entry.source.line}<br/>รอเจ้าของทบทวนก่อนเปิดบริการจริง</p></details>}</article>)}</div>
-          <article className="ritual-summary"><p className="ritual-eyebrow">THE THREAD BETWEEN YOUR CARDS</p><h2>เมื่อมองไพ่ทั้งสามใบด้วยกัน</h2><p data-testid="reading-summary">{result.summary}</p><div className="ritual-reflection"><span aria-hidden="true">☾</span><div><h3>คำถามเล็ก ๆ ฝากไว้กับคุณ</h3><p>{result.reflection}</p></div></div></article>
-          <p className="ritual-result-note">คำถามที่พิมพ์ใช้ประกอบหน้าจอ ต้นแบบยังไม่ได้ตีความข้อความอิสระด้วย AI · ไพ่ชวนทบทวนใจ ไม่ยืนยันอนาคต</p>
-          <details className="ritual-knowledge"><summary>เกี่ยวกับคำอ่านชุดนี้</summary><p>รุ่นความรู้ {result.knowledgeVersion} · ไพ่ตั้งตรง · ไม่มีการเก็บประวัติ · การอ่านไพ่ร่วมกันยังรอวิธีตีความจากเจ้าของ</p></details>
-        </section>}
-        {['locked','reading'].includes(stage) && <button className="ritual-back ritual-new" onClick={reset}>ตั้งคำถามใหม่ แล้วเริ่มอีกครั้ง ↗</button>}
-      </>}
-    </section>}
-    {deck3d && (shuffling || stage==='spreading' || stage==='selecting') && <DeckScene phase={stage as DeckPhase} onFail={()=>setWebgl(false)} onGathered={()=>dispatch({type:'GATHERED'})} onSpread={()=>dispatch({type:'SPREAD'})}/>}
-    <footer className="ritual-footer"><span>MAEMORKRATAI <span aria-hidden="true">☾</span></span><span>พื้นที่เล็ก ๆ สำหรับฟังใจตัวเอง</span><span>สำรับ 78 ใบ · ประสบการณ์ทดลอง</span></footer>
+  return <main className="ritual" data-reduced={reduced}>
+    <header className="ritual-header">
+      <Link className="ritual-home" href="/" aria-label="กลับหน้าแรกแม่หมอกระต่าย"><span aria-hidden="true">←</span> แม่หมอกระต่าย</Link>
+      <button className="ritual-motion-toggle" aria-pressed={paused} disabled={systemReduced} onClick={() => setPaused(!paused)}>
+        {systemReduced ? 'ลดการเคลื่อนไหวตามอุปกรณ์' : paused ? 'เล่นภาพเคลื่อนไหว' : 'หยุดภาพเคลื่อนไหว'}
+      </button>
+    </header>
+    {session ? <ReadingRoom session={session} reduced={reduced} onEnd={() => setSession(null)} /> :
+      <ReadingSetup reduced={reduced} onDraw={(reading, bearer, context) => setSession({reading, bearer, context})}/>}
   </main>;
+}
+
+function StageCopy({result}: {result: StageText}) {
+  return <>{result.status === 'needs_owner' && <p role="status">คำอ่านส่วนนี้รอเจ้าของตำราตรวจสอบ</p>}
+    {result.text_th.map((line,i) => <p key={i} className="reading-copy">{line}</p>)}</>;
+}
+
+function ReadingRoom({session, reduced, onEnd}: {session: Session; reduced: boolean; onEnd: () => void}) {
+  const [reading, setReading] = useState(session.reading);
+  const [draw, dispatch] = useReducer(sessionReducer, initialSession);
+  const [webgl, setWebgl] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [unavailable, setUnavailable] = useState(false);
+  const lock = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const {cards} = useMasterData();
+  const stage = draw.phase;
+  const note = stage === 'reading' ? insight(reading, session.context) : null;
+  const shuffling = stage === 'gathering' || stage === 'shuffling';
+  const deck3d = webgl && !reduced;
+  const opened = draw.opened.filter(Boolean).length;
+  useEffect(() => {
+    if (stage !== 'revealing') return;
+    const timer = setTimeout(() => dispatch({type:'NEXT_REVEAL'}), reduced ? 0 : 650);
+    return () => clearTimeout(timer);
+  }, [stage, opened, reduced]);
+  useEffect(() => { title.current?.focus({preventScroll:true}); }, [stage]);
+  async function update(action: 'get' | 'expand' | 'delete') {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setError('');
+    try {
+      if (action === 'delete') {
+        await readingApi.delete(reading.id, session.bearer);
+        onEnd();
+      } else {
+        setReading(await readingApi[action](reading.id, session.bearer));
+      }
+    } catch (e) {
+      if (e instanceof ReadingError && e.status === 404) setUnavailable(true);
+      setError(action === 'expand' && e instanceof ReadingError && e.status === 409 ?
+        'ยังเปิดไพ่ขยายไม่ได้ กรุณาตรวจผลไพ่สามใบอีกครั้ง' : e instanceof ReadingError ? e.message : 'กรุณาลองใหม่');
+    } finally { lock.current = false; setBusy(false); }
+  }
+  const heading = shuffling ? 'กระต่ายกำลังสับไพ่ให้คุณ' : stage === 'selecting' || stage === 'spreading' ?
+    'เลือกไพ่ลงในสามตำแหน่ง' : stage === 'reading' ? 'คำทำนายของคุณ' : 'ไพ่ทั้งสามใบของคุณ';
+  const expansion = reading.expansion;
+  if (unavailable) return <section className="ritual-experience"><p role="alert">{error}</p><button className="ritual-primary" onClick={onEnd}>ตั้งคำถามใหม่</button></section>;
+  return <section className="ritual-experience" data-phase={stage}>
+    <p className="ritual-category-badge">{categoryLabel[reading.selection.category]} · {intentLabel[reading.selection.question_type]}</p>
+    <h1 ref={title} tabIndex={-1}>{heading}</h1>
+    {shuffling ? <>
+      <ShuffleDeck stopping={stage === 'gathering'} reduced={reduced} external={deck3d} onStop={() => dispatch({type:'STOP'})} onGathered={() => dispatch({type:'GATHERED'})}/>
+      <button className="ritual-primary" disabled={stage === 'gathering'} onClick={() => dispatch({type:'STOP'})}>หยุดสับไพ่</button>
+    </> : <Table session={draw} drawn={reading.baseline.cards} reduced={reduced} external={deck3d}
+      onPick={(id,slot) => dispatch({type:'PICK',id,slot})} onRemove={id => dispatch({type:'REMOVE',id})}
+      onOpen={slot => dispatch({type:'OPEN',slot})} onReveal={() => dispatch({type:'REVEAL'})} onSpread={() => dispatch({type:'SPREAD'})}/>}
+    {deck3d && (shuffling || stage === 'spreading' || stage === 'selecting') &&
+      <DeckScene phase={stage as DeckPhase} onFail={() => setWebgl(false)} onGathered={() => dispatch({type:'GATHERED'})} onSpread={() => dispatch({type:'SPREAD'})}/>}
+    {stage === 'locked' && <button className="ritual-primary" onClick={() => dispatch({type:'UNLOCK'})}>อ่านคำทำนาย</button>}
+    {stage === 'reading' && <section className="ritual-result" aria-label="คำทำนายจากตำรา">
+      <article className="ritual-summary"><h2>คำทำนายจากไพ่สามใบ</h2><StageCopy result={reading.baseline.result}/></article>
+      {expansion ? <article className="ritual-summary">
+        <h2>ไพ่ขยาย · {expansion.card.display_name}</h2>
+        <div className="reading-fourth"><Face card={{name:expansion.card.display_name, art:cards.find(card => card.id === expansion.card.card_key)?.art ?? null}}/></div>
+        {note && !expansion.advice_target
+          ? <p className="reading-copy">อ่านคำขยายและข้อสรุปด้านล่างได้เลยค่ะ</p>
+          : <StageCopy result={note ? {...expansion.result, text_th:expansion.result.text_th.slice(0,-1)} : expansion.result}/>}
+        {expansion.advice_target && <p>คำแนะนำสำหรับตำแหน่ง{positionLabel[expansion.advice_target]}</p>}
+      </article> : <button className="ritual-primary" disabled={busy || reading.baseline.result.status === 'needs_owner'} onClick={() => void update('expand')}>เปิดไพ่ใบที่สี่</button>}
+      {note && expansion && <article className="ritual-summary reading-insight" aria-label="สรุปสำหรับคุณ">
+        <h2>แม่หมอกระต่ายอยากบอกคุณว่า…</h2>
+        <p className="reading-copy">{note.voice.intro}</p>
+        <blockquote>
+          {note.evidence && <>
+            <strong>จากไพ่ตำแหน่ง{positionLabel[note.evidence.card.position]} · {note.evidence.card.display_name}</strong>
+            <p className="reading-copy">{note.evidence.text}</p>
+          </>}
+          <strong>จากไพ่ขยาย · {expansion.card.display_name}</strong>
+          {note.conclusion.map((line,i) => <p key={i} className="reading-copy">{line}</p>)}
+        </blockquote>
+        <p className="reading-copy">{note.voice.reflection}</p>
+        <small>ข้อคิดประกอบคำอ่าน · เลือกตามหัวข้อที่คุณยืนยันในแท็บนี้</small>
+      </article>}
+      {error && <p role="alert">{error}</p>}
+      {busy && <p role="status">กำลังดำเนินการ…</p>}
+      <p className="ritual-result-note">ตำรา {reading.release_id} · เก็บผลถึง {new Date(reading.expires_at * 1000).toLocaleDateString('th-TH')}</p>
+      <div className="reading-actions">
+        <button className="ritual-back" disabled={busy} onClick={() => void update('get')}>โหลดผลอ่านอีกครั้ง</button>
+        <button className="ritual-back" disabled={busy} onClick={() => dialog.current?.showModal()}>ลบผลอ่าน</button>
+        <button className="ritual-back" disabled={busy} onClick={onEnd}>ตั้งคำถามใหม่</button>
+      </div>
+      <dialog ref={dialog} aria-labelledby="reading-delete"><h2 id="reading-delete">ลบผลอ่านครั้งนี้?</h2>
+        <p>เมื่อลบแล้วจะเปิดผลอ่านนี้อีกไม่ได้</p><form method="dialog" className="reading-actions">
+          <button className="ritual-back" autoFocus>เก็บผลอ่านไว้</button>
+          <button className="ritual-primary" onClick={() => void update('delete')}>ยืนยันลบผลอ่าน</button>
+        </form></dialog>
+    </section>}
+  </section>;
 }

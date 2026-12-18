@@ -245,17 +245,17 @@ impl IntakeService {
             Some(pair) if pair.category == Category::Love => IntakeOutcome::new(
                 IntakeAction::SelectAgain,
                 IntakeReason::SelectRelationshipStatus,
-                "กรุณาเลือกสถานะความสัมพันธ์และยืนยันก่อนเปิดไพ่",
+                "ลองเลือกสถานะที่ตรงกับความสัมพันธ์ของคุณตอนนี้ แล้วค่อยเปิดไพ่กันนะคะ",
             ),
             Some(_) => IntakeOutcome::new(
                 IntakeAction::Proceed,
                 IntakeReason::Ready,
-                "กรุณายืนยันตัวเลือกก่อนเปิดไพ่",
+                "ก่อนเปิดไพ่ ลองดูอีกครั้งว่าตัวเลือกตรงกับสิ่งที่อยากรู้ไหมคะ",
             ),
             None => IntakeOutcome::new(
                 IntakeAction::SelectAgain,
                 IntakeReason::SelectClassification,
-                "กรุณาเลือกหมวดและประเภทคำถามก่อนเปิดไพ่",
+                "ลองเลือกหมวดและมุมที่อยากรู้ เพื่อให้คำอ่านตรงกับคำถามของคุณนะคะ",
             ),
         };
         outcome.confirmation = Some(confirmation);
@@ -307,6 +307,11 @@ impl IntakeService {
         };
         let payload = ClefInput::for_question(question.text(), policy.profile());
         let dispatch_secs = self.clock.now_secs();
+        // Never dispatch a delayed reservation against a different UTC budget.
+        if dispatch_secs / 86_400 != u64::from(reservation.utc_day()) {
+            emit(ReadingEvent::AdmissionFailure);
+            return (None, None);
+        }
         let result = match self.clef.invoke(payload).await {
             Ok(result) => result,
             Err(error) => {
@@ -369,7 +374,7 @@ fn rejection(safety: SafetyOutcome, policy: &ValidatedPolicy) -> Option<IntakeOu
         SafetyOutcome::OutOfScope => (
             IntakeAction::Stop,
             IntakeReason::OutOfScope,
-            "คำถามนี้อยู่นอกขอบเขต กรุณาเลือกคำถามใหม่",
+            "เรื่องนี้อยู่นอกขอบเขตของการอ่านไพ่ ลองเลือกคำถามอื่นนะคะ",
         ),
         SafetyOutcome::Equivocal => (
             IntakeAction::Stop,
@@ -379,12 +384,12 @@ fn rejection(safety: SafetyOutcome, policy: &ValidatedPolicy) -> Option<IntakeOu
         SafetyOutcome::MultipleQuestions => (
             IntakeAction::Revise,
             IntakeReason::MultipleQuestions,
-            "กรุณาเลือกหรือปรับให้เหลือคำถามเดียว",
+            "มีหลายเรื่องที่อยากรู้ ลองเลือกเรื่องที่สำคัญที่สุดมาถามก่อนนะคะ",
         ),
         SafetyOutcome::DirectComparison => (
             IntakeAction::Revise,
             IntakeReason::DirectComparison,
-            "กรุณาปรับคำถามเป็นการขอแนวทาง",
+            "ถ้ากำลังชั่งใจ ลองถามแนวโน้มทีละทางเลือกนะคะ",
         ),
         SafetyOutcome::Unavailable => (
             IntakeAction::Stop,

@@ -13,3 +13,4 @@ backend-engine-a = { path = "../engine-a" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+sha2_checkpoint = { package = "sha2", version = "=0.11.3" }

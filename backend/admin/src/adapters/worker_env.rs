@@ -5,7 +5,7 @@ use crate::auth::jwt::{PublicJwk, Role};
 use crate::config::{AppConfig, Environment};
 use crate::error::AppError;
 use crate::knowledge::sql_store::SqlKnowledgeStore;
-use crate::knowledge::store::{KnowledgeAdminStore, ReadingAdminStore};
+use crate::knowledge::store::ReadingAdminStore;
 use crate::master_data::store::MasterDataStore;
 use crate::ports::{
     AppPorts, AuditEventInput, AuthRepo, Clock, JwksKeyRecord, RateLimitPort, RefreshOutcome,
@@ -102,8 +102,7 @@ impl WorkerEnvAdapter {
     pub fn into_ports(self) -> Result<AppPorts, AppError> {
         let config = self.load_config()?;
         let master_data: Arc<dyn MasterDataStore> = Arc::new(D1MasterData::new(self.db()?));
-        let knowledge: Arc<dyn KnowledgeAdminStore> =
-            Arc::new(SqlKnowledgeStore::new(D1KnowledgeSql::new(self.db()?)));
+        let knowledge = Arc::new(SqlKnowledgeStore::new(D1KnowledgeSql::new(self.db()?)));
         let readings: Arc<dyn ReadingAdminStore> = Arc::new(D1Readings::new(self.db()?));
         let shared = Arc::new(self);
         Ok(AppPorts {
@@ -114,6 +113,7 @@ impl WorkerEnvAdapter {
             secrets: shared.clone(),
             clock: shared,
             master_data,
+            uploads: knowledge.clone(),
             knowledge,
             readings,
         })

@@ -80,6 +80,7 @@ pub trait KnowledgeAdminStore: Send + Sync {
 
 #[async_trait]
 pub trait ReadingAdminStore: Send + Sync {
+    async fn quota(&self) -> Result<crate::knowledge::quota::Quota, AppError>;
     /// Unexpired readings newest first, at most 50. Never writes an audit event.
     async fn list_readings(
         &self,

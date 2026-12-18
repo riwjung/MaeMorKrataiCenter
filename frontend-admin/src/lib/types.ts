@@ -1,4 +1,4 @@
-// Types of the admin API contract (docs/api/admin/openapi.yaml v0.3.0).
+// Shared types of the admin API contract (docs/api/admin/openapi.yaml).
 // Field names follow the wire format exactly.
 
 export type Role = 'owner' | 'admin';
@@ -21,6 +21,7 @@ export interface ErrorEnvelope {
   request_id: string;
   code: string;
   message: string;
+  details?: unknown;
 }
 
 /** Love-status key to text; null means "no text". */

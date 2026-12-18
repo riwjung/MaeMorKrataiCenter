@@ -70,10 +70,11 @@ fn enforces_last_slots_and_holds_unknown_cost_at_midnight() {
 
     db.exec("UPDATE reading_clef_reservation SET utc_day = utc_day - 1")
         .unwrap();
-    let blocked = reserve_statement(Uuid::new_v4(), 4000);
+    let blocked = reserve_statement(Uuid::new_v4(), 4000)
+        .replace("unixepoch('now')", &(day * 86400 + 299).to_string());
     db.exec(&blocked).unwrap();
     assert_eq!(db.count("reading_clef_reservation"), 1);
-    db.exec(sql::PURGE_SETTLED_CLEF).unwrap();
+    db.exec(sql::PURGE_OLD_CLEF).unwrap();
     assert_eq!(db.count("reading_clef_reservation"), 1);
     db.exec(&settle_statement(winner, day + 1, 20)).unwrap();
     assert_eq!(
@@ -96,4 +97,25 @@ fn enforces_last_slots_and_holds_unknown_cost_at_midnight() {
         .unwrap();
     db.exec(&exhausted).unwrap();
     assert_eq!(db.count("reading_clef_reservation"), 3);
+}
+
+#[test]
+#[ignore = "requires the installed Wrangler and isolated local D1"]
+fn releases_only_prior_pending_at_five_minutes_and_preserves_today() {
+    let db = D1Local::migrated("clef_rollover");
+    let reserve = |seconds: u64, cost| {
+        reserve_statement(Uuid::new_v4(), cost)
+            .replace("unixepoch('now')", &(20000 * 86400 + seconds).to_string())
+    };
+    db.exec("INSERT INTO reading_clef_reservation SELECT printf('%036d',value),19999,1431,0 FROM json_each('[1,2,3,4,5]');
+        INSERT INTO reading_clef_reservation VALUES(printf('%036d',6),19998,8000,0);
+        INSERT INTO reading_clef_reservation VALUES(printf('%036d',7),20000,100,1);").unwrap();
+    db.exec(&reserve(299, 1431)).unwrap();
+    assert_eq!(db.count("reading_clef_reservation"), 7);
+    db.exec(&reserve(299, 745)).unwrap();
+    assert_eq!(db.count("reading_clef_reservation"), 8);
+    db.exec(&reserve(300, 7155)).unwrap();
+    assert_eq!(db.count("reading_clef_reservation"), 9);
+    db.exec(&reserve(301, 1)).unwrap();
+    assert_eq!(db.count("reading_clef_reservation"), 9);
 }
