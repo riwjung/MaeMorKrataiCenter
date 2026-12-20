@@ -59,3 +59,11 @@ Owners can open `/readings/` to filter and page through recent readings and insp
 Owners can open `/ai-quota/` to inspect the application budget through `GET /v1/admin/ai-quota`. Refresh reads a new snapshot without invoking Clef. Yesterday's outstanding reservations count until 00:05 UTC (07:05 Bangkok). Account-wide provider usage and rate limits are outside this estimate.
 
 After a local `npm run build`, run `node scripts/serve-out.mjs` and then `node scripts/e2e-quota.mjs` in another terminal. Both accept the same optional PORT. The test uses Chrome and intercepts API requests with fixtures.
+
+### Practice room
+
+Admin and owner accounts can open `/practice/` to rehearse a fictional 3+1 spread. The room reads the card catalog. It neither writes master data nor contacts an AI service. An overall symbolic score is entered independently of the five dimensions. Higher obstacle scores indicate greater difficulty.
+
+Drafts and examples are stored in IndexedDB per browser origin, API and account ID. This separation is for convenience. Anyone with access to the browser profile may be able to read the data. Use fictional, non-identifying prompts only. Export a JSON backup before clearing site data or changing devices. Import skips existing IDs. Make a copy to preserve an alternate version.
+
+Run `node scripts/e2e-practice.mjs` against a local static export served by `node scripts/serve-out.mjs` after a staging build. The browser test mocks authentication and the catalog. Set `PRACTICE_CARDS` to an optional local JSON deck for visual checks.

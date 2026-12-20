@@ -165,3 +165,18 @@ td.num, th.num { text-align: right; width: 1%; white-space: nowrap; }
 .trace-values dd { margin: 0; overflow-wrap: anywhere; }
 .trace-text { white-space: pre-line; }
 .tabs a[aria-current='page'] { font-weight: 700; }
+
+.practice-entry { display: block; margin-bottom: 14px; padding: 14px; border-radius: 12px; background: var(--select); font-weight: 600; text-decoration: none; }
+@media (max-width: 900px) {
+  .topbar { position: static; gap: 6px; padding: 8px 12px; }
+  .topbar nav { order: 3; flex: 0 0 100%; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+  .topbar nav a { padding: 10px; }
+  .who { margin-left: auto; min-width: 0; }
+  .who span { max-width: 45vw; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 560px) {
+  .brand .muted { display: none; }
+  .who { width: 100%; justify-content: space-between; }
+  .who span { max-width: 64vw; }
+  .who button { padding: 8px; }
+}

@@ -9,6 +9,7 @@ import { LOGIN_PATH, useAuth } from './auth.tsx';
 
 const NAV = [
   { href: '/', label: 'ภาพรวม' },
+  { href: '/practice/', label: 'ห้องฝึก' },
   { href: '/cards/', label: 'ไพ่' },
   { href: '/card-art/', label: 'ข้อมูลรูปไพ่' },
   { href: '/daily/', label: 'ไพ่รายวัน' },
