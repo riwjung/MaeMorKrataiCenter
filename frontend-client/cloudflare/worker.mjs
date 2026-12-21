@@ -1,6 +1,8 @@
+import {memberGateway} from './member-gateway.mjs';
 // Static Assets does not serve byte ranges itself. Safari needs them for MP4 playback.
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname.startsWith('/v1/member/')) return memberGateway(request,env);
     const response = await env.ASSETS.fetch(request);
     if (response.status !== 200 || !new URL(request.url).pathname.endsWith('.mp4')) return response;
 

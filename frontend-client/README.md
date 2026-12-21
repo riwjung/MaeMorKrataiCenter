@@ -67,3 +67,23 @@ The tab classifies a screened typed question with a small character n-gram neare
 The summary uses extractive selection from the three reading blocks and the expansion. Explicit advice targets take priority. Verdict blocks stay in engine order. A reviewed-in-code topic prompt frames the reading without changing scores or drawing cards. No live text generator or extra inference budget is used. Unmatched categories, abstention, missing results, opt-out and predefined questions use the original display.
 
 Run `node --test scripts/test-insight.mjs`. On a local static export run `npm run test:reading` with READING_CASE unset, then set to `work` and `opt-out`. All use synthetic API responses.
+
+## Customer accounts and saved readings
+
+Set `NEXT_PUBLIC_MEMBERS=1` at build time to show the account links and the opt-in save button. The account page is at `/account/`. It uses the [same-origin member API](../docs/api/client/membership.md). A guest can open sign-in in a second tab and return to confirm the named account. A save links the stored draw, including a later expansion. The raw question and tab-only topic stay out of history.
+
+For the local mobile regression use Node 24, Chrome, Python 3 and an installed project. Run from this folder in a shell with no remote API overrides.
+
+```sh
+(
+  set -e
+  NEXT_PUBLIC_MEMBERS=1 npm run build
+  python3 -m http.server 3149 --bind 127.0.0.1 --directory out &
+  trap 'kill "$!"' EXIT
+  sleep 1
+  PORT=3149 npm run test:members
+  TEST_MEMBERS=1 READING_CASE=work READING_TEST_URL=http://127.0.0.1:3149/reading/ npm run test:reading
+)
+```
+
+These browser tests intercept the API with synthetic records. A static server alone cannot provide a login. The `members-local` Wrangler environment binds `MEMBER_SERVICE` to `maemorkratai-backend-client-dev` at the named `Members` entrypoint. Default builds have no member binding. Check the bundle locally with `npx wrangler deploy --dry-run --env members-local`. See the [gateway setup](../backend/docs/architectures/member-gateway.md) for private configuration. The guest flow still works when membership is unavailable.

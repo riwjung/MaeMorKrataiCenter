@@ -7,6 +7,12 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ---
 
+## 2026-12-21 · SPEC-005 customer membership
+
+**IDLE** · [SPEC-005](docs/specs/SPEC-005-customer-membership.md) completed locally under D61. The frontend account page and save control use the private Members entrypoint in the client Worker. Migrations 0007 and 0008 introduce separate LINE and Google accounts, short-lived flows, sessions and opt-in links to the original 30-day reading. Guest access remains available. The build flag is NEXT_PUBLIC_MEMBERS=1. Default remote environments have no member binding or provider setup.
+
+[Verification](docs/plan-records/SPEC-005-gateway/security-audit.md) covers the Node suite, local D1 through both Workers, mobile browser checks, frontend build and Rust regression. The existing admin surface test now includes the protected ai-quota GET. No admin runtime changes. Only synthetic OAuth and local fixtures were used. After local verification the owner approved commit, push and staging deployment. Staging targets the existing customer workers.dev site and its client backend. See TODO-005 and [gateway setup](docs/architectures/member-gateway.md) for provider activation. Payment remains out of scope.
+
 ## 2026-12-16 · Daily Clef rollover
 
 Owner approved staging rollover under D41. Client admission and Admin snapshot use D1 time. Yesterday's pending holds count until 00:05 UTC and expire automatically even without a cleanup run. Admission prunes rows older than yesterday in bounded batches. No migration, manual balance edit, policy change or paid inference required. The pilot still reserves 1,431 per call without a verified same-day usage mapping.

@@ -20,3 +20,7 @@ Plan `SPEC-002b-p1-foundation-read` added `backend-master-data`. It added no new
 Plan `SPEC-003c-p1-release-store-core` added `backend-knowledge-store`. It added no new external library, service or environment variable.
 
 Plan `SPEC-003c-p3-admin-release-store` made `backend-admin` depend on `backend-engine-a` and `backend-knowledge-store` (path dependencies). It added no new external library, service or environment variable. [Admin knowledge release store](knowledge-admin-store.md) describes its use. The `make test-d1-knowledge-admin` target runs its real local D1 tests (part of `make test-d1`).
+
+## Membership checks
+
+Node 24 runs the client Worker membership suite with npm --prefix client run test:members. Run npm --prefix client run check:members for Biome 2.4.8.

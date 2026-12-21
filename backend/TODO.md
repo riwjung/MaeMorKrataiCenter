@@ -40,7 +40,7 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
 | `TODO-002` | AI-Native LLM Chat, RAG Database & Agentic Tools | both | High | PROPOSED | SPEC-001 Scoping | - |
 | `TODO-003` | 3+1 Reading Engine: Sessions, Knowledge Releases & Eval | both | High | GRADUATED_TO_SPEC (partial; 003a, 003b and 003c complete) | SPEC-001 Scoping | [SPEC-003](docs/specs/SPEC-003-reading-engine.md), [003a](docs/specs/SPEC-003a-engine-a-knowledge-data.md), [003b](docs/specs/SPEC-003b-customer-reading-api.md), [003c](docs/specs/SPEC-003c-knowledge-admin-api.md) |
 | `TODO-004` | Orders, Credits Ledger, Payment Webhooks & Reconciliation | both | Medium | PROPOSED | SPEC-001 Scoping | - |
-| `TODO-005` | Customer Accounts, Auth & Saved Reading History | client | Medium | PROPOSED | SPEC-001 Scoping | - |
+| `TODO-005` | Customer Accounts, Auth & Saved Reading History | client | Medium | IN_PROGRESS | SPEC-001 Scoping | SPEC-005 |
 | `TODO-006` | Hardening: Clippy/Rustfmt, HTTPS URL Guard, Audit Logs, Timing Parity, `cargo-audit` | both | Low | IN_PROGRESS | SPEC-001 Security Audit | - |
 | `TODO-007` | Argon2id Password Hashing Upgrade (Workers Paid Tier) | admin | Low | PROPOSED | SPEC-001 Spectre Audit | - |
 | `TODO-008` | Scheduled D1 Session & Retiring-JWK Cleanup Cron | admin | Low | PROPOSED | SPEC-001 Planning | - |
@@ -160,18 +160,13 @@ Until 2026-11-24 `client` and `admin` kept separate registers and some IDs colli
   - Paired with customer accounts (`TODO-005`) before a paid beta.
 
 ### [TODO-005] Customer Accounts, Auth & Saved Reading History
-- **Status**: `PROPOSED`
+- **Status**: `IN_PROGRESS` · [SPEC-005](docs/specs/SPEC-005-customer-membership.md) completed locally under D61 on 2026-12-21.
 - **Service**: client
-- **Discovered On**: 2026-11-15
-- **Discovered By / During**: SPEC-001 Scoping
+- **Discovered On**: 2026-11-15 during SPEC-001 scoping
 - **Priority**: `P2 (Medium)`
-- **Why Not Now?**: Phase 1 is account-less (`D04` public-connection model).
-- **Context & Problem Statement**:
-  Customer login, saved reading history and async `needs_owner` notifications, using the `user` role already defined in `D03`.
-- **Proto-Spec Sketch (Suggested Approach)**:
-  - Reuse the client `JwksVerifier` scaffold and the `users` table (`role = 'user'`).
-- **Graduation / Promotion Criteria**:
-  - Required before a paid beta (`TODO-004`).
+- The approved design uses separate customer identities for LINE and Google. Members opt in to saving each result and may delete it. The original 30-day expiry applies.
+- Before enabling on staging, obtain approval, register real provider callbacks, verify platform log redaction, configure the private binding and provider secrets, migrate and exercise both providers on real devices. Include member Node tests in CI before rollout.
+- Async `needs_owner` notifications remain outside SPEC-005. Define them separately before any paid beta (TODO-004).
 
 ### [TODO-006] Hardening: Clippy/Rustfmt, HTTPS URL Guard, Audit Logs, Timing Parity, `cargo-audit`
 - **Status**: `IN_PROGRESS` (item 1 done 2026-11-24; items 2–5 open)

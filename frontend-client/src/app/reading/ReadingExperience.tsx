@@ -8,6 +8,7 @@ import {useMasterData} from '../../lib/master-data';
 import {Face, ShuffleDeck, Table} from './Table';
 import {DeckScene, type DeckPhase} from './DeckScene';
 import {insight, type ReadingContext} from '../../lib/reading-insight';
+import SaveReading from '../account/SaveReading';
 import {ReadingSetup} from './ReadingSetup';
 import './reading.css';
 import './motion.css';
@@ -28,6 +29,7 @@ export default function ReadingPage() {
   return <main className="ritual" data-reduced={reduced}>
     <header className="ritual-header">
       <Link className="ritual-home" href="/" aria-label="กลับหน้าแรกแม่หมอกระต่าย"><span aria-hidden="true">←</span> แม่หมอกระต่าย</Link>
+      {process.env.NEXT_PUBLIC_MEMBERS === '1' && <a className="reading-account" href="/account/" target="_blank" rel="noopener noreferrer">สมุดคำทำนาย ↗</a>}
       <button className="ritual-motion-toggle" aria-pressed={paused} disabled={systemReduced} onClick={() => setPaused(!paused)}>
         {systemReduced ? 'ลดการเคลื่อนไหวตามอุปกรณ์' : paused ? 'เล่นภาพเคลื่อนไหว' : 'หยุดภาพเคลื่อนไหว'}
       </button>
@@ -123,6 +125,7 @@ function ReadingRoom({session, reduced, onEnd}: {session: Session; reduced: bool
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">กำลังดำเนินการ…</p>}
       <p className="ritual-result-note">ตำรา {reading.release_id} · เก็บผลถึง {new Date(reading.expires_at * 1000).toLocaleDateString('th-TH')}</p>
+      {process.env.NEXT_PUBLIC_MEMBERS === '1' && <SaveReading id={reading.id} proof={session.bearer}/>}
       <div className="reading-actions">
         <button className="ritual-back" disabled={busy} onClick={() => void update('get')}>โหลดผลอ่านอีกครั้ง</button>
         <button className="ritual-back" disabled={busy} onClick={() => dialog.current?.showModal()}>ลบผลอ่าน</button>

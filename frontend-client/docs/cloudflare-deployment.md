@@ -152,3 +152,7 @@ client API when its hostname is mapped in `src/lib/master-data.ts`:
 - `npm run test:data` checks that the API bodies (`../backend/seed/*.json`) adapt to exactly the bundled
   data, and that broken bodies are rejected.
 - Pushing to `main` builds and deploys this Worker automatically (observed 2026-11-26 after a push).
+
+## SPEC-005 staging
+
+The existing workers.dev customer site uses the staging client API. Build with NEXT_PUBLIC_MEMBERS=1 and the existing public NEXT_PUBLIC_TURNSTILE_SITE_KEY. Use wrangler deploy --env staging for that site to retain the private Members binding. Keep PR previews unbound. Configure the provider pairs only on the backend, after callback log redaction is verified. Until then the guest route is available and no login provider is offered.

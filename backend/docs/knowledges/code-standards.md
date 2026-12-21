@@ -156,3 +156,7 @@ The `d1_knowledge` suite and the memory/SQL parity test enforce these patterns.
 - 2026-12-12 SPEC-003c-p5-owner-trace-contract: Opaque cursors are HMAC-tagged, bound to their filter, checked in constant time before decoding, and every failure is the same `400` (enforced by: `knowledge::cursor` tests).
 - 2026-12-12 SPEC-003c-p5-owner-trace-contract: SQL that reads stored JSON guards `json_extract` with `json_valid` so one malformed row cannot fail a list (enforced by: `scenario_31_needs_owner_filter_on_d1_survives_long_and_malformed_parts`).
 - 2026-12-12 SPEC-003c-p5-owner-trace-contract: Record types read by both Workers live in `engine-a` (wasm-safe, no `worker` dependency) and the client re-exports them, so stored JSON has one definition (enforced by: `engine-a/tests/reading_records.rs`, the SPEC-003b client tests).
+
+## Customer membership JavaScript
+
+Use Node 24 and in-memory SQLite. Run npm --prefix client run test:members and npm --prefix client run check:members from backend. The latter checks the Worker modules and tests with Biome 2.4.8. Use synthetic providers and no live credentials.

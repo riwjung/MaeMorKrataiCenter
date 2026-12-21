@@ -73,6 +73,11 @@ const ROUTES: &[Route] = &[
         public: false,
     },
     Route {
+        path: "/v1/admin/ai-quota",
+        methods: &["GET"],
+        public: false,
+    },
+    Route {
         path: "/v1/admin/cards",
         methods: &["GET", "POST"],
         public: false,
@@ -463,6 +468,7 @@ fn route_table_has_29_master_data_operations() {
         .filter(|r| {
             r.path.starts_with("/v1/admin/")
                 && r.path != "/v1/admin/auth/keys/rotate"
+                && r.path != "/v1/admin/ai-quota"
                 && !is_spec_003c(r.path)
                 && !is_spec_003d(r.path)
         })

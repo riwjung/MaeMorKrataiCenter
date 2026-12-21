@@ -30,6 +30,8 @@ try {
   let confirms = 0;
   let expansions = 0;
   let intakes = 0;
+  let saves = 0;
+  let signedIn = false;
   await page.route('**/*', async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -40,6 +42,14 @@ try {
     if (!['localhost','127.0.0.1'].includes(url.hostname)) return route.abort();
     if (!url.pathname.startsWith('/v1/')) return route.continue();
     const json = (status, body) => route.fulfill({status, json:body, headers:{'Access-Control-Allow-Origin':app.origin}});
+    if (url.pathname === '/v1/member/session') return json(200,{providers:['line'],member:signedIn ? {id:'reader',provider:'line',display_name:'ทดสอบ'} : null});
+    if (url.pathname === '/v1/member/history/'+reading.id) {
+      assert.equal(req.method(),'POST');
+      assert.equal(req.headers().authorization,'Bearer '+grant.bearer);
+      assert.deepEqual(req.postDataJSON(),{member_id:'reader'});
+      saves++;
+      return route.fulfill({status:204});
+    }
     if (url.pathname === '/v1/reading-options') return json(200,options);
     if (url.pathname === '/v1/readings/intake') {
       intakes++;
@@ -120,6 +130,21 @@ try {
     assert.match(await note.innerText(), /หมดไฟ/);
     assert.match(await note.innerText(), /ข้อมูลอนาคต/);
     assert.ok(await note.evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+  assert.equal(saves,0);
+  if(process.env.TEST_MEMBERS==='1'){
+    const signIn = page.getByRole('link', {name:'เข้าสู่ระบบ ↗'});
+    await signIn.waitFor();
+    assert.equal(await signIn.getAttribute('target'), '_blank');
+    assert.equal(await signIn.getAttribute('href'), '/account/');
+    signedIn = true;
+    await button('ตรวจสอบบัญชีอีกครั้ง').click();
+    const save = button('บันทึกในสมุดคำทำนาย');
+    await save.waitFor();
+    assert.equal(saves, 0);
+    await save.click();
+    await page.getByText('บันทึกในสมุดคำทำนายแล้ว').waitFor();
+    assert.equal(saves,1);
   }
   assert.deepEqual([intakes, confirms, expansions],[2,3,1]);
   console.log('PASS new generation, replay with identical authorization and body, keyboard reveal and explicit expansion');

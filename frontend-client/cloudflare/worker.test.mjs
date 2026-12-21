@@ -68,3 +68,29 @@ test('asset errors pass through without becoming partial video responses', async
   assert.equal(response.status, 404);
   assert.equal(await response.text(), 'Not found');
 });
+
+test('membership is closed without the private service and forwards only member cookies', async () => {
+  const req = new Request('https://local.test/v1/member/session', {
+    headers:{cookie:'other=private; __Host-mmk-session=fixture; __Host-mmk-flow=abc', 'x-user':'ignored'},
+  });
+  assert.equal((await worker.fetch(req,env)).status,503);
+  const result=await worker.fetch(req,{MEMBER_SERVICE:{async fetch(r) {
+    assert.equal(r.headers.get('cookie'),'__Host-mmk-session=fixture; __Host-mmk-flow=abc');
+    assert.equal(r.headers.get('x-user'),null);
+    assert.equal(r.redirect,'manual');
+    return new Response(null,{status:204});
+  }}});
+  assert.equal(result.status,204);
+});
+
+test('unknown member routes and unsupported methods never reach the private service', async () => {
+  let calls = 0;
+  const binding = { MEMBER_SERVICE: { fetch() { calls++; } } };
+  for (const [method, path] of [['GET', 'login/google'], ['POST', 'history'], ['GET', 'admin']]) {
+    const response = await worker.fetch(new Request('https://local.test/v1/member/' + path, {method}), binding);
+    assert.equal(response.status, 404);
+    assert.ok((await response.json()).request_id);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+  }
+  assert.equal(calls, 0);
+});
