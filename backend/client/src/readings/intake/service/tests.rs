@@ -433,3 +433,68 @@ fn typed_intake_distinguishes_operational_events_with_the_same_public_outcome() 
         assert_eq!(events.into_inner().unwrap(), [expected]);
     }
 }
+
+#[test]
+fn summary_proofs_bind_only_cleared_typed_questions_with_a_screened_pair() {
+    use crate::readings::summary::{ProofSubject, SummaryKey, SUMMARY_PROOF_TTL_SECS};
+    let key = Arc::new(SummaryKey::parse_hex(&"3c".repeat(32)).unwrap());
+    let love = || {
+        let mut fixture = Fixture::new(Some(typed_policy(true)));
+        let mut result = cleared();
+        result["answers"]["category"] = json!({"choice":"love", "confidence":0.85});
+        fixture.result = Ok(result);
+        fixture
+    };
+
+    let (_, service) = love().service();
+    let outcome =
+        block_on_ready(service.with_summary_proofs(key.clone()).screen(request())).unwrap();
+    let pair = outcome.recommendation.unwrap();
+    let proof = outcome
+        .summary_proof
+        .expect("typed question with a screened pair");
+    assert!(!proof.contains(MARKER));
+    let session = outcome.confirmation.unwrap().bearer.proof();
+    let release = active().release.snapshot.id().clone();
+    let subject = ProofSubject {
+        session: &session,
+        release_id: &release,
+        pair,
+        question: MARKER,
+    };
+    let verified = key.verify(&proof, &subject).unwrap();
+    assert_eq!(verified.expires_at, NOW + SUMMARY_PROOF_TTL_SECS);
+    assert_eq!(verified.policy_generation, 1);
+
+    // Without a configured key the response never carries a proof.
+    let (_, service) = love().service();
+    assert!(block_on_ready(service.screen(request()))
+        .unwrap()
+        .summary_proof
+        .is_none());
+
+    // No screened pair, or a predefined question, gets no proof.
+    let mut fixture = Fixture::new(Some(typed_policy(true)));
+    let mut result = cleared();
+    result["answers"]["category"] = Value::Null;
+    fixture.result = Ok(result);
+    let (_, service) = fixture.service();
+    let unclassified =
+        block_on_ready(service.with_summary_proofs(key.clone()).screen(request())).unwrap();
+    assert!(unclassified.recommendation.is_none());
+    assert!(unclassified.summary_proof.is_none());
+
+    let mut value = draft();
+    let text = value["suggestions"][0]["text"].as_str().unwrap();
+    let digest: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+    value["suggestions"][0]["fallback"] = json!({
+        "review_id": "synthetic-exact-fallback", "text_revision":1, "text_digest":digest,
+    });
+    let (_, service) = Fixture::new(Some(install(&value, None, true).unwrap())).service();
+    let mut predefined = request();
+    predefined.suggestion_id = Some("work-direction".to_owned());
+    predefined.question_text = None;
+    let outcome = block_on_ready(service.with_summary_proofs(key).screen(predefined)).unwrap();
+    assert!(outcome.confirmation.is_some());
+    assert!(outcome.summary_proof.is_none());
+}

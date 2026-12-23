@@ -8,6 +8,7 @@ import {useMasterData} from '../../lib/master-data';
 import {Face, ShuffleDeck, Table} from './Table';
 import {DeckScene, type DeckPhase} from './DeckScene';
 import {insight, type ReadingContext} from '../../lib/reading-insight';
+import {summarize, type PendingSummary, type Summary} from '../../lib/summary-pilot';
 import SaveReading from '../account/SaveReading';
 import {ReadingSetup} from './ReadingSetup';
 import './reading.css';
@@ -16,6 +17,7 @@ import './motion.css';
 type Session = {reading: Saved; bearer: string; context: ReadingContext};
 
 export default function ReadingPage() {
+  const pending = useRef<PendingSummary|null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [systemReduced, setReduced] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -34,8 +36,8 @@ export default function ReadingPage() {
         {systemReduced ? 'ลดการเคลื่อนไหวตามอุปกรณ์' : paused ? 'เล่นภาพเคลื่อนไหว' : 'หยุดภาพเคลื่อนไหว'}
       </button>
     </header>
-    {session ? <ReadingRoom session={session} reduced={reduced} onEnd={() => setSession(null)} /> :
-      <ReadingSetup reduced={reduced} onDraw={(reading, bearer, context) => setSession({reading, bearer, context})}/>}
+    {session ? <ReadingRoom session={session} reduced={reduced} pending={pending} onEnd={() => {pending.current=null; setSession(null);}} /> :
+      <ReadingSetup reduced={reduced} onDraw={(reading, bearer, context, summary) => {pending.current=summary; setSession({reading, bearer, context});}}/>}
   </main>;
 }
 
@@ -44,7 +46,7 @@ function StageCopy({result}: {result: StageText}) {
     {result.text_th.map((line,i) => <p key={i} className="reading-copy">{line}</p>)}</>;
 }
 
-function ReadingRoom({session, reduced, onEnd}: {session: Session; reduced: boolean; onEnd: () => void}) {
+function ReadingRoom({session, reduced, onEnd, pending}: {pending: React.RefObject<PendingSummary|null>; session: Session; reduced: boolean; onEnd: () => void}) {
   const [reading, setReading] = useState(session.reading);
   const [draw, dispatch] = useReducer(sessionReducer, initialSession);
   const [webgl, setWebgl] = useState(true);
@@ -56,7 +58,28 @@ function ReadingRoom({session, reduced, onEnd}: {session: Session; reduced: bool
   const title = useRef<HTMLHeadingElement>(null);
   const {cards} = useMasterData();
   const stage = draw.phase;
-  const note = stage === 'reading' ? insight(reading, session.context) : null;
+  const [summary, display] = useState<Summary|null>(null);
+  const [waiting, wait] = useState(false);
+  const active = useRef<AbortController|null>(null);
+  useEffect(() => {
+    const clear = () => {active.current?.abort(); pending.current=null; display(null); wait(false);};
+    window.addEventListener('pagehide',clear);
+    return () => {active.current?.abort(); window.removeEventListener('pagehide',clear);};
+  },[pending]);
+  function requestSummary(saved:Saved) {
+    const input = pending.current;
+    pending.current=null;
+    if (!input || !saved.expansion) return;
+    const controller = new AbortController();
+    active.current=controller;
+    wait(true);
+    const timeout=setTimeout(()=>controller.abort(),11000); // server waits up to 10 s (SPEC-006 §3.5)
+    void summarize(saved, session.bearer, input, controller.signal)
+      .then(result=>{if(!controller.signal.aborted) display(result);})
+      .catch(()=>{})
+      .finally(()=>{clearTimeout(timeout); if(active.current===controller) wait(false);});
+  }
+  const note = !summary && stage === 'reading' ? insight(reading, session.context) : null;
   const shuffling = stage === 'gathering' || stage === 'shuffling';
   const deck3d = webgl && !reduced;
   const opened = draw.opened.filter(Boolean).length;
@@ -71,13 +94,16 @@ function ReadingRoom({session, reduced, onEnd}: {session: Session; reduced: bool
     lock.current = true; setBusy(true); setError('');
     try {
       if (action === 'delete') {
+        active.current?.abort(); pending.current=null; display(null);
         await readingApi.delete(reading.id, session.bearer);
         onEnd();
       } else {
-        setReading(await readingApi[action](reading.id, session.bearer));
+        const saved = await readingApi[action](reading.id, session.bearer);
+        setReading(saved);
+        if (action==='expand') requestSummary(saved);
       }
     } catch (e) {
-      if (e instanceof ReadingError && e.status === 404) setUnavailable(true);
+      if (e instanceof ReadingError && e.status === 404) { active.current?.abort(); pending.current=null; display(null); setUnavailable(true); }
       setError(action === 'expand' && e instanceof ReadingError && e.status === 409 ?
         'ยังเปิดไพ่ขยายไม่ได้ กรุณาตรวจผลไพ่สามใบอีกครั้ง' : e instanceof ReadingError ? e.message : 'กรุณาลองใหม่');
     } finally { lock.current = false; setBusy(false); }
@@ -108,6 +134,15 @@ function ReadingRoom({session, reduced, onEnd}: {session: Session; reduced: bool
           : <StageCopy result={note ? {...expansion.result, text_th:expansion.result.text_th.slice(0,-1)} : expansion.result}/>}
         {expansion.advice_target && <p>คำแนะนำสำหรับตำแหน่ง{positionLabel[expansion.advice_target]}</p>}
       </article> : <button className="ritual-primary" disabled={busy || reading.baseline.result.status === 'needs_owner'} onClick={() => void update('expand')}>เปิดไพ่ใบที่สี่</button>}
+      {waiting && <p role="status">กำลังเรียบเรียงสรุปจำลอง…</p>}
+      {summary && expansion && <article className="ritual-summary reading-insight" aria-label="สรุปตามคำถาม">
+        <small>สรุปด้วย AI จากไพ่ของคุณ · ตัวอย่างจำลอง</small>
+        <h2>แม่หมอกระต่ายอยากบอกคุณว่า…</h2>
+        <p className="reading-copy">{summary.answer_th}</p>
+        <blockquote><p className="reading-copy">{summary.reasoning_th}</p></blockquote>
+        <p className="reading-copy">{summary.next_step_th}</p>
+        <small>ดูได้เฉพาะครั้งนี้ สมุดคำทำนายเก็บเฉพาะผลไพ่เดิม</small>
+      </article>}
       {note && expansion && <article className="ritual-summary reading-insight" aria-label="สรุปสำหรับคุณ">
         <h2>แม่หมอกระต่ายอยากบอกคุณว่า…</h2>
         <p className="reading-copy">{note.voice.intro}</p>

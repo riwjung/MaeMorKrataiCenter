@@ -13,6 +13,7 @@ export type Options = {
 export type Grant = {intake_id: string; bearer: string; expires_at: number};
 export type Confirm = {intake_id: string; release_generation: number; selection: Selection};
 export type Intake = {
+  summary_proof?: string;
   action: 'proceed' | 'select_again' | 'revise' | 'stop';
   reason: string; message: string; options: Options | null; recommendation: Pair | null; confirmation: Grant | null;
 };
@@ -35,6 +36,9 @@ export const positionLabel = {past:'อดีต', present:'ปัจจุบ�
 
 export function localHost() {
   return ['localhost', '127.0.0.1'].includes(window.location.hostname);
+}
+export function readingBase() {
+  return base();
 }
 function base() {
   return process.env.NEXT_PUBLIC_READING_API || apiBaseFor(window.location.hostname) || (localHost() ? 'http://127.0.0.1:8788' : null);

@@ -87,3 +87,9 @@ For the local mobile regression use Node 24, Chrome, Python 3 and an installed p
 ```
 
 These browser tests intercept the API with synthetic records. A static server alone cannot provide a login. The `members-local` Wrangler environment binds `MEMBER_SERVICE` to `maemorkratai-backend-client-dev` at the named `Members` entrypoint. Default builds have no member binding. Check the bundle locally with `npx wrangler deploy --dry-run --env members-local`. See the [gateway setup](../backend/docs/architectures/member-gateway.md) for private configuration. The guest flow still works when membership is unavailable.
+
+## Local gold panel pilot
+
+From frontend-client run `bash scripts/summary-local.sh` with Node 24, Python 3 and the project dependencies installed. Open http://127.0.0.1:3156/reading/ and choose a synthetic question. Opt in on confirmation and reveal the fourth card. Stop both local servers with Ctrl+C. Use `bash scripts/summary-local.sh --test` with Chrome for the mobile suite. The build runs in a temporary directory separate from the deployable export.
+
+The loopback API at port 3157 accepts only three example questions. Responses, screening, cards and quota are simulated. The session allowance is 20 summaries per process. The code makes no AI request. The real Worker does not issue a summary proof. Its current topic-based reflection remains available. Never use this harness for live questions.

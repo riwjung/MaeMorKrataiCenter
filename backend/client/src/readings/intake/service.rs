@@ -10,6 +10,7 @@ use crate::readings::store::{
     ActiveRelease, IssuedScreening, NewScreening, PolicyRecord, ReadingStore, ScreenedSource,
     StoreError,
 };
+use crate::readings::summary::{ProofSubject, SummaryKey};
 use async_trait::async_trait;
 use backend_engine_a::knowledge::{Category, ContextKey};
 use serde_json::Value;
@@ -89,6 +90,8 @@ pub struct IntakeOutcome {
     pub options: Option<ReadingOptions>,
     pub recommendation: Option<ContextKey>,
     pub confirmation: Option<IssuedScreening>,
+    /// SPEC-006: present only for a cleared typed question with a screened pair.
+    pub summary_proof: Option<String>,
 }
 
 impl IntakeOutcome {
@@ -100,6 +103,7 @@ impl IntakeOutcome {
             options: None,
             recommendation: None,
             confirmation: None,
+            summary_proof: None,
         }
     }
 }
@@ -110,6 +114,7 @@ pub struct IntakeService {
     turnstile: Arc<dyn IntakeTurnstile>,
     clef: Arc<dyn ClefPort>,
     clock: Arc<dyn Clock>,
+    summary_key: Option<Arc<SummaryKey>>,
 }
 
 impl IntakeService {
@@ -126,7 +131,14 @@ impl IntakeService {
             turnstile,
             clef,
             clock,
+            summary_key: None,
         }
+    }
+
+    /// Issue SPEC-006 summary proofs. Without a key the intake response never carries one.
+    pub fn with_summary_proofs(mut self, key: Arc<SummaryKey>) -> Self {
+        self.summary_key = Some(key);
+        self
     }
 
     pub async fn options(&self) -> Result<ReadingOptions, IntakeError> {
@@ -214,10 +226,15 @@ impl IntakeService {
         }
         let options = build_options(&active, &policy);
         let recommendation = recommend(&question, result.as_ref(), &options);
+        let typed_text = match question {
+            Question::Typed(text) => Some(text.to_owned()),
+            Question::Predefined(..) => None,
+        };
         let source = match question {
             Question::Typed(_) => ScreenedSource::Typed,
             Question::Predefined(id, entry) => entry.screened_source(id),
         };
+        let policy_generation = policy.identity.generation;
         let confirmation = match self
             .store
             .issue_screening(NewScreening {
@@ -258,6 +275,20 @@ impl IntakeService {
                 "ลองเลือกหมวดและมุมที่อยากรู้ เพื่อให้คำอ่านตรงกับคำถามของคุณนะคะ",
             ),
         };
+        if let (Some(key), Some(text), Some(pair)) =
+            (&self.summary_key, &typed_text, recommendation)
+        {
+            outcome.summary_proof = Some(key.issue(
+                &ProofSubject {
+                    session: &confirmation.bearer.proof(),
+                    release_id: active.release.snapshot.id(),
+                    pair,
+                    question: text,
+                },
+                completed_at,
+                policy_generation,
+            ));
+        }
         outcome.confirmation = Some(confirmation);
         outcome.recommendation = recommendation;
         outcome.options = Some(options);

@@ -7,6 +7,47 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ---
 
+## 2026-12-23 · SPEC-006 summary end to end under `wrangler dev`
+
+[`scripts/smoke-summary-local.py`](scripts/smoke-summary-local.py) (`make smoke-summary-local`) reuses the reading smoke harness. It covers an isolated D1 with migrations through 0009 and a synthetic release with seed card names (minor arcana as `5 ดาบ`), and installs a typed policy with the real CLI. Clef and Siteverify are fixtures. `SUMMARY_PROOF_KEY` and `SUMMARY_STYLE` come from `.dev.vars`, so they are secrets as in production.
+- **Offline (default, no Neurons).**
+  - Typed intake, then reading, then fourth card, then `200`, settled at 57.
+  - Two parallel repeats get `204` and the model runs once.
+  - `404` for an edited question, a foreign proof or bearer, a missing bearer, no consent, or a forged proof.
+  - Guarantee answers are `204 rejected_guarantee`.
+  - Provider error is `204` and keeps the 120 hold.
+  - The model sleeping 11.5 s gives `204` after 10.0 s.
+  - Delete while the model runs gives `404`, and the hold cascades.
+  - With 1,381 held today the next request gets `204 not_reserved` with no model call.
+  - A policy reinstall after the proof gives `204 ineligible`.
+  - A suggestion intake gets no proof.
+  - With the flag off there is no proof, the response is `204`, and the model is not called.
+  - The fixture also checks the exact model request: the schema and limits, the question fenced last, no ids, IPs or bearers, and the style note first.
+  - A privacy sweep confirms that no D1 row or log line holds the question, the answer, the style or the key, and that summary events carry only `operation`, `outcome` and `request_id`.
+- **Live (`--live --style FILE`, 1 call).** The real `gemma-sea-lion-v4-27b-it` returned `200` in 4.5 s with 976 characters, naming all four cards, and settled at 58 Neurons. The log recorded only `shown`.
+- **Note for staging.** `SUMMARY_PROOF_KEY` and `SUMMARY_STYLE` must be set with `wrangler secret put`, never under `[vars]`. Wrangler prints plain vars in its startup binding table.
+- The existing `smoke-reading-local.py` was rerun after the endpoint change and still passes, flag unset.
+
+## 2026-12-23 · SPEC-006 summary endpoint (local, flag off)
+
+`POST /v1/readings/{id}/summary` is in the client Worker ([OpenAPI 0.4.0](../docs/api/client/openapi.yaml)).
+- **Proof.** Intake returns `summary_proof` only for a cleared typed question with a screened pair, and only when the summary is configured. The proof is an HMAC-SHA256 over the session, release, pair, trimmed question, policy generation and a one-hour expiry. Nothing is stored (`summary/proof.rs`).
+- **Service.** The service loads the reading with the bearer and checks the proof, expiry and active typed-policy generation. It requires both stages answered, builds the model input from the saved cards and text only, and reserves once. It calls `gemma-sea-lion-v4-27b-it` with a 10 s deadline and settles the reported Neurons. It reloads the reading to drop a late answer, then runs the §8 check (`summary/service.rs`).
+- **Ledger.** Migration `0009_reading_summary.sql` keys one row per reading, cascading on delete. The cap is 1,500 a day, with the D41 five-minute rollover. It sits beside the 8,000 Clef budget, never inside it.
+- **Outcomes.** 200 returns a checked summary. 204 means no summary: off, used, cap full, timeout, provider error, stale or rejected. 404 covers a mismatched reading, bearer, proof or question, or no consent. Logs carry only `operation: summary` and an outcome code.
+- **Configuration.** `SUMMARY_ENABLED = "0"` in every env, plus secrets `SUMMARY_PROOF_KEY` (64 hex characters) and optional `SUMMARY_STYLE` (the owner's private style note). The frontend calls the real API only when built with `NEXT_PUBLIC_SUMMARY=1`, and the consent text says the question goes to Cloudflare AI.
+- **Verification.** Client suite 97 lib tests and HTTP tests passed. The local D1 suites passed, including two new ledger tests. The admin `d1_readings` suite passed. The wasm build and Clippy are clean. The 2026-12-21 simulator on ports 3156/3157 is still running from that session, so the browser fixture test was not rerun.
+- **Open items.** The admin quota view does not yet include summary holds.
+- **Not done.** Not committed, pushed, migrated remotely or deployed (D62).
+
+## 2026-12-23 · SPEC-006 prompt and output check (Rust)
+
+The new module `client/src/readings/summary.rs` builds the gemma-sea-lion-v4-27b-it input from the allowed facts, with the question fenced as data. It also accepts or rejects the output under §3.8. 11 unit tests cover it. Spec amendments approved by the owner on 2026-12-22: 10 s deadline, 1,300 characters, small numbers tied to the card picture. The simulator and the frontend use 10 s and 1,300 to match. On a local run of 40 questions through `wrangler dev --remote` (free pool), 36 of 40 passed the automatic check. The owner's Thai review of round 3 is still pending. Next: `POST /v1/readings/{id}/summary` in the Worker with proof, an atomic reservation from the shared Clef ledger capped at 1,500 per day, and `SUMMARY_ENABLED` off by default. The owner's style note is a runtime secret and never committed. Not committed, pushed or deployed.
+
+## 2026-12-21 · SPEC-006 personalized reading
+
+[SPEC-006](docs/specs/SPEC-006-personalized-reading.md) passed Spectre review and received owner approval under D62. Local simulator implemented and tested. See [results](docs/plans/SPEC-006-local/00_OVERVIEW.md). The real Worker and Engine A are unchanged. Planner credits were unavailable, so the orchestrator performed local planning and checks. Still pending independent review, a real adapter with atomic shared budget and output safety, and Thai scoring before rollout. No live inference, git publication or cloud changes.
+
 ## 2026-12-21 · SPEC-005 customer membership
 
 **IDLE** · [SPEC-005](docs/specs/SPEC-005-customer-membership.md) completed locally under D61. The frontend account page and save control use the private Members entrypoint in the client Worker. Migrations 0007 and 0008 introduce separate LINE and Google accounts, short-lived flows, sessions and opt-in links to the original 30-day reading. Guest access remains available. The build flag is NEXT_PUBLIC_MEMBERS=1. Default remote environments have no member binding or provider setup.

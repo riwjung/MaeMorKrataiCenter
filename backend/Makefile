@@ -164,12 +164,16 @@ deploy-prod: ## [CLOUD] Deploy admin then client to prod
 	cd admin && npx wrangler deploy --env prod
 	cd client && npx wrangler deploy --env prod
 
-.PHONY: test-d1-reading smoke-reading-local
-test-d1-reading: ## Run customer reading storage and admission tests on isolated D1
+.PHONY: test-d1-reading smoke-reading-local smoke-summary-local
+test-d1-reading: ## Run customer reading storage, admission and summary-ledger tests on isolated D1
 	cargo test --locked -p backend-client --test d1_readings_store -- --ignored --test-threads=1
 	cargo test --locked -p backend-client --test d1_readings_admission -- --ignored --test-threads=1
+	cargo test --locked -p backend-client --test d1_readings_summary -- --ignored --test-threads=1
 
 test-d1: test-d1-reading
 
 smoke-reading-local: ## Exercise the customer reading Worker with synthetic loopback services
 	python3 scripts/smoke-reading-local.py
+
+smoke-summary-local: ## SPEC-006 summary end to end under wrangler dev, synthetic model (no neurons)
+	python3 scripts/smoke-summary-local.py

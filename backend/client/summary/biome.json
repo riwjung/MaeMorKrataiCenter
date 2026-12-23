@@ -1,0 +1,4 @@
+{
+	"linter": { "enabled": true, "rules": { "recommended": true } },
+	"formatter": { "enabled": true }
+}

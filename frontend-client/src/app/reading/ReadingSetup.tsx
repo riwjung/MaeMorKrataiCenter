@@ -3,6 +3,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {categoryLabel, intentLabel, readingApi, ReadingError, type Confirm, type Grant, type Options, type Pair, type Saved} from '../../lib/reading-api';
 import {classify, rephrase, voices, type ReadingContext} from '../../lib/reading-insight';
+import {pilotEnabled, summaryEnabled, type PendingSummary} from '../../lib/summary-pilot';
 import {Verification} from './Verification';
 import {WelcomeCards} from './CardVisual';
 import {AnimatedRabbit} from './Motion';
@@ -11,12 +12,14 @@ type Step = 'question' | 'confirm' | 'stop';
 const pairKey = (pair: Pair) => pair.category + '/' + pair.question_type;
 const problem = (e: unknown) => e instanceof ReadingError ? e.message : 'เกิดข้อผิดพลาด กรุณาลองใหม่';
 
-export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (reading: Saved, bearer: string, context: ReadingContext) => void}) {
+export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (reading: Saved, bearer: string, context: ReadingContext, summary: PendingSummary|null) => void}) {
   const [options, setOptions] = useState<Options | null>(null);
   const [loadAttempt, reload] = useState(0);
   const [step, setStep] = useState<Step>('question');
   const [text, setText] = useState('');
   const [context, setContext] = useState<ReadingContext>(null);
+  const [pending, hold] = useState<PendingSummary|null>(null);
+  const [consent, allow] = useState(false);
   const [personalize, setPersonalize] = useState(true);
   const alternative = rephrase(text);
   const [suggestion, setSuggestion] = useState('');
@@ -43,7 +46,7 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
   useEffect(() => { title.current?.focus({preventScroll:true}); }, [step]);
 
   function fresh(note: string, updated?: Options | null) {
-    setContext(null); setPersonalize(true);
+    hold(null); allow(false); setContext(null); setPersonalize(true);
     setGrant(null); setRetryCommand(null); setStatus(''); setPair(''); setStep('question');
     setText(''); setSuggestion(''); setToken(''); resetWidget(n => n + 1);
     setError(''); setMessage(note);
@@ -55,8 +58,8 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
     lock.current = true; setBusy(true); setError('');
     try {
       if (step === 'question') {
-        if (!token || (!suggestion && (length < 1 || length > 300))) return;
-        const proof = token;
+        if ((!token && !pilotEnabled()) || (!suggestion && (length < 1 || length > 300))) return;
+        const proof = pilotEnabled() ? 'fixture' : token;
         setToken(''); resetWidget(n => n + 1);
         const outcome = await readingApi.intake(suggestion ? {suggestion_id:suggestion} : {question_text:text.trim()}, proof);
         setMessage(outcome.message);
@@ -74,6 +77,9 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
           if (outcome.reason === 'suggestion_unavailable') setSuggestion('');
           return;
         }
+        hold(summaryEnabled() && !suggestion && outcome.recommendation && outcome.summary_proof
+          ? {question_text:text.trim(),summary_proof:outcome.summary_proof} : null);
+        allow(false);
         setContext(suggestion ? null : classify(text));
         setGrant(outcome.confirmation);
         setPair(outcome.recommendation ? pairKey(outcome.recommendation) : '');
@@ -92,7 +98,7 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
       // The server may have committed a draw even if the response never reached this tab.
       setRetryCommand(command);
       const saved = await readingApi.confirm(command, grant.bearer);
-      onDraw(saved, grant.bearer, personalize ? topic : null);
+      onDraw(saved, grant.bearer, personalize ? topic : null, consent && saved.baseline.result.status === 'answered' ? pending : null);
     } catch (e) {
       if (step === 'confirm' && e instanceof ReadingError) {
         const correction = e.correction;
@@ -100,7 +106,7 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
           fresh('กรุณาส่งคำถามและยืนยันตัวตนอีกครั้ง', correction?.options); return;
         }
         if (correction?.options) {
-          setOptions(correction.options); setRetryCommand(null); setPair(''); setStatus('');
+          hold(null); allow(false); setOptions(correction.options); setRetryCommand(null); setPair(''); setStatus('');
           setMessage(correction.action === 'reconfirm' ? 'ตำรามีการเปลี่ยนแปลง กรุณาตรวจตัวเลือกและยืนยันอีกครั้ง' : 'กรุณาเลือกข้อมูลใหม่แล้วยืนยันอีกครั้ง');
           return;
         }
@@ -130,23 +136,28 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
         <form onSubmit={event => { event.preventDefault(); void submit(); }}>
           <fieldset className="reading-fields" disabled={busy}>
             {step === 'question' ? <>
+              {pilotEnabled() && <div className="reading-suggestion">
+                <p>โหมดจำลอง · เลือกคำถามตัวอย่าง</p>
+                {['จะได้เงินล้านไหม','เงินที่หามาได้ทำไมเก็บไม่อยู่','ช่วงนี้ burnout ควรเปลี่ยนงานดีไหม'].map(q=>
+                  <button key={q} type="button" className="ritual-back" onClick={()=>setText(q)}>{q}</button>)}
+              </div>}
               {options.suggestions.length > 0 && <label>คำถามแนะนำ
                 <select value={suggestion} onChange={e => { setSuggestion(e.target.value); setText(''); setMessage(''); }}>
                   <option value="">เลือกคำถามแนะนำ</option>
                   {options.suggestions.map(s => <option key={s.id} value={s.id}>{s.text}</option>)}
                 </select></label>}
               <label>หรือพิมพ์คำถามของคุณ
-                <textarea rows={3} placeholder="ลองเล่าเรื่องที่อยากรู้สั้น ๆ ทีละเรื่องนะคะ" value={text} onChange={e => { setText(e.target.value); setSuggestion(''); setMessage(''); }} />
+                <textarea readOnly={pilotEnabled()} rows={3} placeholder="ลองเล่าเรื่องที่อยากรู้สั้น ๆ ทีละเรื่องนะคะ" value={text} onChange={e => { setText(e.target.value); setSuggestion(''); setMessage(''); }} />
                 <small>{length} / 300 ตัวอักษร</small></label>
               {alternative && <div className="reading-suggestion">
                 <p>ลองถามแบบนี้ไหมคะ</p><p>“{alternative}”</p>
                 <button type="button" className="ritual-back" onClick={() => setText(alternative)}>ใช้ประโยคนี้</button>
               </div>}
-              <Verification key={widgetKey} onToken={setToken}/>
-              <button className="ritual-primary" disabled={!token || (!suggestion && (!length || length > 300))}>ส่งคำถาม</button>
+              {!pilotEnabled() && <Verification key={widgetKey} onToken={setToken}/>}
+              <button className="ritual-primary" disabled={(!token && !pilotEnabled()) || (!suggestion && (!length || length > 300))}>ส่งคำถาม</button>
             </> : <>
               <label>หมวดและประเภทคำถาม
-                <select required value={selected ? pairId : ''} disabled={!!retryCommand} onChange={e => { setPair(e.target.value); setStatus(''); }}>
+                <select required value={selected ? pairId : ''} disabled={!!retryCommand || pilotEnabled()} onChange={e => { hold(null); allow(false); setPair(e.target.value); setStatus(''); }}>
                   <option value="">เลือกหมวดและประเภทคำถาม</option>
                   {options.supported_pairs.map(p => <option key={pairKey(p)} value={pairKey(p)}>{categoryLabel[p.category]} · {intentLabel[p.question_type]}</option>)}
                 </select></label>
@@ -155,7 +166,18 @@ export function ReadingSetup({reduced, onDraw}: {reduced: boolean; onDraw: (read
                   <option value="">เลือกสถานะความสัมพันธ์</option>
                   {options.relationship_statuses.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
                 </select></label>}
-              {topic && <label className="reading-topic">
+              {pending && <label className="reading-topic">
+                <input type="checkbox" checked={consent} disabled={!!retryCommand} onChange={e=>{
+                  allow(e.target.checked);
+                  if (!e.target.checked) hold(null);
+                }}/>
+                <span>ให้ AI สรุปไพ่ตามคำถามของฉัน
+                  <small>{pilotEnabled()
+                    ? 'โหมดจำลองในเครื่อง ใช้คำถามตัวอย่างกับผลไพ่เมื่อเปิดใบที่ 4 ไม่มีการส่งให้ AI จริง สรุปนี้ดูได้เฉพาะครั้งนี้และไม่เก็บในสมุด'
+                    : 'เมื่อเปิดใบที่ 4 ระบบจะส่งคำถามนี้พร้อมคำอ่านไปให้ AI ของ Cloudflare สรุปอีกครั้ง สรุปนี้ดูได้เฉพาะครั้งนี้ ไม่เก็บในสมุดคำทำนายหรือประวัติ'}</small>
+                </span>
+              </label>}
+              {topic && !pending && <label className="reading-topic">
                 <input type="checkbox" checked={personalize} disabled={!!retryCommand}
                   onChange={e => setPersonalize(e.target.checked)}/>
                 <span>เชื่อมคำอ่านใบที่สี่กับเรื่อง “{voices[topic].label}”

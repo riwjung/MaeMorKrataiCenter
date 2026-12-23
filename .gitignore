@@ -41,3 +41,7 @@ __pycache__/
 CLAUDE.local.md
 .claude/worktrees/
 .claude/settings.local.json
+
+# SPEC-006 review runs that used the owner's private style note (model output echoes it). Local only.
+backend/docs/plans/SPEC-006-local/thai-review-run2-*.md
+backend/docs/plans/SPEC-006-local/thai-review-run3-*.md
