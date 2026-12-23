@@ -59,10 +59,16 @@ jobs:
       - name: Clippy (wasm32, workers only)
         run: cargo clippy --workspace --exclude create-user --exclude seed-build --exclude d1-local --exclude knowledge-local --target wasm32-unknown-unknown --locked -- -D warnings
 
-  # Real SQL on local D1 (B3). Separate job so the Rust job stays Node-free. No secrets; wrangler pinned.
-  d1-tests:
+  # Real SQL on local D1 (B3). Separate jobs so the Rust job stays Node-free. No secrets; wrangler pinned.
+  # The suite outgrew one 45-minute runner (d1_write and d1_knowledge take ~20 min each), so it
+  # runs as three shards. The shards cover exactly the prerequisites of `make test-d1`.
+  d1-shard:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [test-d1-write, test-d1-knowledge-admin, test-d1-rest]
     steps:
       - uses: actions/checkout@v4
 
@@ -71,6 +77,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
+          key: ${{ matrix.target }}
 
       - uses: actions/setup-node@v4
         with:
@@ -80,7 +87,17 @@ jobs:
         working-directory: backend/admin
         run: npm ci
 
-      - name: D1-level tests (make test-d1)
+      - name: D1-level tests (make ${{ matrix.target }})
         env:
           WRANGLER_SEND_METRICS: "false"
-        run: make test-d1
+        run: make ${{ matrix.target }}
+
+  # The required status check on main is named d1-tests. It passes only when every shard passed.
+  d1-tests:
+    runs-on: ubuntu-latest
+    needs: d1-shard
+    if: always()
+    steps:
+      - name: All D1 shards passed
+        working-directory: .
+        run: test "${{ needs.d1-shard.result }}" = "success"
