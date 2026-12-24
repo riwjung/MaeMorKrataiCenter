@@ -35,7 +35,7 @@ struct Route {
     public: bool,
 }
 
-/// Every path and method of `docs/api/admin/openapi.yaml` v0.4.0. `public` marks routes without a bearer token.
+/// Every path and method of `docs/api/admin/openapi.yaml` v0.6.0. `public` marks routes without a bearer token.
 const ROUTES: &[Route] = &[
     Route {
         path: "/health",
@@ -70,6 +70,11 @@ const ROUTES: &[Route] = &[
     Route {
         path: "/v1/admin/auth/keys/rotate",
         methods: &["POST"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/ai-quota",
+        methods: &["GET"],
         public: false,
     },
     Route {
@@ -213,11 +218,41 @@ const ROUTES: &[Route] = &[
         methods: &["GET"],
         public: false,
     },
+    // SPEC-003d resumable knowledge uploads (contract v0.5.0).
+    Route {
+        path: "/v1/admin/knowledge/uploads",
+        methods: &["GET", "POST"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/uploads/{upload_id}",
+        methods: &["GET", "DELETE"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/uploads/{upload_id}/parts/{index}",
+        methods: &["PUT"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/uploads/{upload_id}/seal",
+        methods: &["POST"],
+        public: false,
+    },
+    Route {
+        path: "/v1/admin/knowledge/uploads/{upload_id}/advance",
+        methods: &["POST"],
+        public: false,
+    },
 ];
 
 /// SPEC-003c paths: counted apart from the SPEC-002b master-data operations.
 fn is_spec_003c(path: &str) -> bool {
-    path.starts_with("/v1/admin/knowledge/") || path.starts_with("/v1/admin/readings")
+    path.starts_with("/v1/admin/knowledge/releases") || path.starts_with("/v1/admin/readings")
+}
+
+fn is_spec_003d(path: &str) -> bool {
+    path.starts_with("/v1/admin/knowledge/uploads")
 }
 
 const ALL_METHODS: [&str; 5] = ["GET", "POST", "PUT", "DELETE", "PATCH"];
@@ -226,6 +261,8 @@ fn concrete(path: &str) -> String {
     path.replace("{card_id}", "zz-none")
         .replace("{key}", "zz_none")
         .replace("{id}", "zz-none")
+        .replace("{upload_id}", "12345678-1234-4123-8123-123456789012")
+        .replace("{index}", "0")
 }
 
 fn denied_methods(route: &Route) -> Vec<&'static str> {
@@ -399,7 +436,7 @@ fn contract_routes(yaml: &str) -> BTreeMap<String, BTreeSet<String>> {
 }
 
 #[test]
-fn route_table_matches_contract_v0_4_0() {
+fn route_table_matches_contract_v0_5_0() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../docs/api/admin/openapi.yaml"
@@ -409,7 +446,7 @@ fn route_table_matches_contract_v0_4_0() {
         return;
     };
     assert!(
-        yaml.contains("version: 0.4.0"),
+        yaml.contains("version: 0.6.0"),
         "the contract version changed: update ROUTES and this check"
     );
     let from_table: BTreeMap<String, BTreeSet<String>> = ROUTES
@@ -431,7 +468,9 @@ fn route_table_has_29_master_data_operations() {
         .filter(|r| {
             r.path.starts_with("/v1/admin/")
                 && r.path != "/v1/admin/auth/keys/rotate"
+                && r.path != "/v1/admin/ai-quota"
                 && !is_spec_003c(r.path)
+                && !is_spec_003d(r.path)
         })
         .map(|r| r.methods.len())
         .sum();
@@ -446,6 +485,105 @@ fn scenario_40_route_table_has_12_spec_003c_operations() {
         .map(|r| r.methods.len())
         .sum();
     assert_eq!(count, 12);
+}
+
+#[test]
+fn route_table_has_7_resumable_upload_operations() {
+    let count: usize = ROUTES
+        .iter()
+        .filter(|route| is_spec_003d(route.path))
+        .map(|route| route.methods.len())
+        .sum();
+    assert_eq!(count, 7);
+}
+
+#[test]
+fn upload_routes_validate_input_and_keep_the_job_private() {
+    block_on(async {
+        let h = harness().await;
+        let uploads = "/v1/admin/knowledge/uploads";
+        let id = "12345678-1234-4123-8123-123456789012";
+        let invalid = json!({
+            "idempotency_key": "contains spaces",
+            "release_id": "synthetic",
+            "payload_bytes": 2,
+            "sha256": "0".repeat(64)
+        });
+        let reply = call(
+            &h,
+            Method::POST,
+            uploads,
+            Some(invalid),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        assert_envelope(
+            &reply,
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_FAILED",
+            "upload intent",
+        );
+        let reply = call(
+            &h,
+            Method::GET,
+            &format!("{uploads}/missing"),
+            None,
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+        assert_envelope(
+            &reply,
+            StatusCode::NOT_FOUND,
+            "NOT_FOUND",
+            "malformed upload ID",
+        );
+        assert_eq!(reply.body["message"], "Upload job not found.");
+
+        let part_path = format!("{uploads}/{id}/parts/0");
+        let reply = call(
+            &h,
+            Method::PUT,
+            &part_path,
+            Some(json!({})),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        assert_envelope(
+            &reply,
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_FAILED",
+            "part media type",
+        );
+        let reply = call(
+            &h,
+            Method::PUT,
+            &part_path,
+            Some(json!("x".repeat(8193))),
+            StatusCode::PAYLOAD_TOO_LARGE,
+        )
+        .await;
+        assert_envelope(
+            &reply,
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            "part cap",
+        );
+
+        let reply = call(
+            &h,
+            Method::POST,
+            &format!("{uploads}/{id}/advance"),
+            Some(json!({"checkpoint": 9_007_199_254_740_992u64})),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        assert_envelope(
+            &reply,
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_FAILED",
+            "checkpoint range",
+        );
+    });
 }
 
 #[test]

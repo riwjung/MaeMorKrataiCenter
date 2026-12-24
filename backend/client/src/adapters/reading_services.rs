@@ -2,10 +2,11 @@ use crate::ports::ClientPorts;
 use crate::readings::intake::{
     AdmissionError, ClefError, ClefInput, ClefPort, ClefReservation, D1IntakeAdmission,
     GuardTurnstile, IntakeAdmission, IntakeService, KnownClefCharge, LimiterKey, NeuronBound,
-    WorkerClef,
+    WorkerClef, WorkerSummaryModel,
 };
 use crate::readings::lifecycle::ReadingService;
 use crate::readings::store::{PurgeStream, SqlReadingStore};
+use crate::readings::summary::{D1SummaryLedger, SummaryKey, SummaryService};
 use crate::routes::readings::ReadingServices;
 use crate::security::turnstile::{TurnstileGuard, WorkerTurnstileTransport};
 use async_trait::async_trait;
@@ -15,6 +16,37 @@ use std::sync::Arc;
 use worker::Env;
 
 const LIMITER_KEY_SECRET: &str = "READING_LIMITER_KEY";
+// SPEC-006 kill switch: the var must be exactly "1"; any other value or absence turns it off.
+const SUMMARY_FLAG_VAR: &str = "SUMMARY_ENABLED";
+const SUMMARY_KEY_SECRET: &str = "SUMMARY_PROOF_KEY";
+// Owner's private style note (card picture notes and example answers). Optional, never committed.
+const SUMMARY_STYLE_SECRET: &str = "SUMMARY_STYLE";
+
+fn summary_service(
+    env: &Env,
+    ports: &ClientPorts,
+) -> Option<(Arc<SummaryService>, Arc<SummaryKey>)> {
+    let enabled = env.var(SUMMARY_FLAG_VAR).ok()?.to_string() == "1";
+    if !enabled {
+        return None;
+    }
+    let key = Arc::new(SummaryKey::parse_hex(
+        &env.secret(SUMMARY_KEY_SECRET).ok()?.to_string(),
+    )?);
+    let readings = Arc::new(SqlReadingStore::from_d1(env.d1("DB").ok()?));
+    let ledger = Arc::new(D1SummaryLedger::new(env.d1("DB").ok()?));
+    let model = Arc::new(WorkerSummaryModel::new(env.ai("AI").ok()?));
+    let style = env.secret(SUMMARY_STYLE_SECRET).ok().map(|s| s.to_string());
+    let service = SummaryService::new(
+        readings,
+        ledger,
+        model,
+        key.clone(),
+        style,
+        ports.clock.clone(),
+    );
+    Some((Arc::new(service), key))
+}
 
 struct UnavailableAdmission;
 
@@ -70,15 +102,21 @@ pub fn from_env(env: &Env, ports: &ClientPorts) -> ReadingServices {
         TurnstileGuard::new(Arc::new(WorkerTurnstileTransport)),
         ports.clone(),
     ));
+    let summary = summary_service(env, ports);
+    let mut intake = IntakeService::new(
+        store.clone(),
+        admission,
+        turnstile,
+        clef,
+        ports.clock.clone(),
+    );
+    if let Some((_, key)) = &summary {
+        intake = intake.with_summary_proofs(key.clone());
+    }
     ReadingServices {
-        intake: Some(Arc::new(IntakeService::new(
-            store.clone(),
-            admission,
-            turnstile,
-            clef,
-            ports.clock.clone(),
-        ))),
+        intake: Some(Arc::new(intake)),
         lifecycle: Some(Arc::new(ReadingService::new(store))),
+        summary: summary.map(|(service, _)| service),
     }
 }
 

@@ -1,6 +1,6 @@
 //! Upper-case hex as SQLite's `hex()` prints it. Decoding accepts both cases.
 
-pub(crate) fn encode(bytes: &[u8]) -> String {
+pub fn encode(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -10,7 +10,7 @@ pub(crate) fn encode(bytes: &[u8]) -> String {
     out
 }
 
-pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
+pub fn decode(text: &str) -> Option<Vec<u8>> {
     fn digit(byte: u8) -> Option<u8> {
         match byte {
             b'0'..=b'9' => Some(byte - b'0'),
@@ -29,6 +29,6 @@ pub(crate) fn decode(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-pub(crate) fn decode_digest(text: &str) -> Option<[u8; 32]> {
+pub fn decode_digest(text: &str) -> Option<[u8; 32]> {
     decode(text)?.try_into().ok()
 }

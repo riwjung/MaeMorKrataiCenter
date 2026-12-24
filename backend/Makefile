@@ -29,8 +29,14 @@ test: ## Run all tests
 
 # D1-level tests: real SQL on isolated local D1 state under target/tmp/d1 (never the dev DB, never remote).
 # Install Wrangler with npm ci in backend/admin. Run these ignored tests serially.
-# Plan p2 adds the prerequisite line `test-d1: test-d1-read` (client SQL on the same harness) without editing this recipe.
 test-d1: ## Run D1-level SQL tests on local D1 via wrangler (A2, scenario 27, client SQL)
+
+# CI runs test-d1 as three parallel shards (backend-ci.yml): test-d1-write, test-d1-knowledge-admin
+# and test-d1-rest. Each one takes about 20 minutes or less. Together they cover exactly the test-d1 prerequisites.
+test-d1: test-d1-seed
+
+.PHONY: test-d1-seed test-d1-rest
+test-d1-seed: ## Run the seed-build D1 checks on local D1
 	cargo test -p seed-build --test d1 -- --ignored --test-threads=1
 
 # Runs the client master-data SQL (client/src/adapters/d1_master_data.rs) through the production
@@ -39,7 +45,6 @@ test-d1: ## Run D1-level SQL tests on local D1 via wrangler (A2, scenario 27, cl
 test-d1-read: seed-build ## Run the client master-data SQL against a real local D1 (SQLite)
 	cargo test -p backend-client --test d1_master_data_sql -- --ignored --test-threads=1
 
-# p1 owns the test-d1 recipe; this recipe-less line only adds the client SQL check as a prerequisite.
 test-d1: test-d1-read
 
 # Runs the admin master-data SQL (admin read batches, anchored write batch, daily bump, error
@@ -164,12 +169,19 @@ deploy-prod: ## [CLOUD] Deploy admin then client to prod
 	cd admin && npx wrangler deploy --env prod
 	cd client && npx wrangler deploy --env prod
 
-.PHONY: test-d1-reading smoke-reading-local
-test-d1-reading: ## Run customer reading storage and admission tests on isolated D1
+.PHONY: test-d1-reading smoke-reading-local smoke-summary-local
+test-d1-reading: ## Run customer reading storage, admission and summary-ledger tests on isolated D1
 	cargo test --locked -p backend-client --test d1_readings_store -- --ignored --test-threads=1
 	cargo test --locked -p backend-client --test d1_readings_admission -- --ignored --test-threads=1
+	cargo test --locked -p backend-client --test d1_readings_summary -- --ignored --test-threads=1
 
 test-d1: test-d1-reading
 
+# Everything in test-d1 except the two long admin suites, which CI runs as their own shards.
+test-d1-rest: test-d1-seed test-d1-read test-d1-knowledge test-d1-readings-admin test-d1-reading
+
 smoke-reading-local: ## Exercise the customer reading Worker with synthetic loopback services
 	python3 scripts/smoke-reading-local.py
+
+smoke-summary-local: ## SPEC-006 summary end to end under wrangler dev, synthetic model (no neurons)
+	python3 scripts/smoke-summary-local.py

@@ -7,7 +7,157 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ---
 
+## 2026-12-24 · Summary budget in the owner quota view
+
+`GET /v1/admin/ai-quota` ([admin OpenAPI 0.6.0](../docs/api/admin/openapi.yaml)) adds `summary`: limit 1,500, 120 per call, settled, pending and carried Neurons, counts, remaining, and `calls_available`. Data comes from `reading_summary_reservation`, using the same UTC day and 00:05 carry rule as the Clef ledger. `calls_available` is 0 unless the active mode is `typed`. The constants in `admin/src/knowledge/quota.rs` mirror `client/src/readings/summary.rs`, so keep them in step. The Admin `/ai-quota/` page has a second card for the summary budget. It cannot see `SUMMARY_ENABLED` on the client Worker and says so.
+- **Deploy order.** The admin query reads the table from migration 0009. Apply 0009 on staging before deploying this admin version, otherwise the quota page returns 503. Deploy the Admin API before the Admin UI.
+- **Verification.**
+  - Admin suite: all passed.
+  - `d1_readings` (11 tests): all passed. They include the new `quota_reports_summary_holds_beside_the_clef_budget`, which covers today/yesterday/older holds, the 00:05 cutoff, the non-typed mode and the cascade on delete.
+  - Clippy and fmt: clean.
+  - Frontend: typecheck, unit tests and build passed.
+  - `scripts/e2e-quota.mjs`: passed. It now covers the summary card, the shortfall warning and closed mode.
+- **Committed and pushed** as `13f5df0`; CI run 51479839091 passed every job.
+- **Staging migration (owner approved 2026-12-24).** `make migrate-staging` applied only `0009_reading_summary.sql` to `maemorkratai-db-staging`. The table and its day index exist with 0 rows, and `migrations list` reports nothing pending. Admin JWKS and client `/v1/cards` and `/v1/reading-config` return 200. Admin `/health` stays 503 as before (no R2). The client Worker was not redeployed.
+- **Admin staging deploy (owner approved 2026-12-24, from `13f5df0`).**
+  - Admin API `maemorkratai-backend-admin-staging`: version `e3b865f8-a85d-4287-b94a-85bf3f2fb500`, replacing `b8ea0d80-032c-4eb3-973e-5e9fb5796b58`.
+  - Admin UI `mmk-frontend-admin`: version `e5c4ce07-0bb1-4ab4-9ffb-d6607c975573`, replacing `07176d0a-f802-464f-b1ba-81d3005eb5dd`.
+  - Checks:
+    - JWKS returns 200.
+    - `ai-quota` without a token returns 401.
+    - The CORS preflight from the UI origin returns 204.
+    - `/ai-quota/` returns 200, its chunk contains the summary card, and the build targets the staging API.
+  - The owner signed in on 2026-12-24 and confirmed the summary card shows correctly.
+- **Client secrets and deploy with the flag off (owner approved 2026-12-24, from `13f5df0`).**
+  - `SUMMARY_PROOF_KEY` was generated with `openssl rand -hex 32` and piped straight into `wrangler secret put`. It was not printed or stored anywhere else. Rotating it only voids proofs less than an hour old.
+  - `SUMMARY_STYLE` is the round 3 style note (card picture notes and example answers). It lives outside the repo.
+  - Client staging now runs `fb145385-e487-49d0-a210-a15e8ab6ee5b`, replacing `a2263685-729f-4ce1-9603-a6352d484a16`. The only config change is `SUMMARY_ENABLED = "0"`.
+  - Checks:
+    - `/v1/cards`, `/v1/daily-cards` and `/v1/reading-config` return 200.
+    - `/health` stays 503 (no R2).
+    - A well-formed summary POST returns 204 (service off, no lookup, no model call).
+  - Not done: frontend client with `NEXT_PUBLIC_SUMMARY=1` and `SUMMARY_ENABLED=1`. Wait for the owner's round 3 Thai review (pass is at least 36/40) and a separate approval (D62).
+
+## 2026-12-23 · SPEC-006 summary end to end under `wrangler dev`
+
+[`scripts/smoke-summary-local.py`](scripts/smoke-summary-local.py) (`make smoke-summary-local`) reuses the reading smoke harness. It covers an isolated D1 with migrations through 0009 and a synthetic release with seed card names (minor arcana as `5 ดาบ`), and installs a typed policy with the real CLI. Clef and Siteverify are fixtures. `SUMMARY_PROOF_KEY` and `SUMMARY_STYLE` come from `.dev.vars`, so they are secrets as in production.
+- **Offline (default, no Neurons).**
+  - Typed intake, then reading, then fourth card, then `200`, settled at 57.
+  - Two parallel repeats get `204` and the model runs once.
+  - `404` for an edited question, a foreign proof or bearer, a missing bearer, no consent, or a forged proof.
+  - Guarantee answers are `204 rejected_guarantee`.
+  - Provider error is `204` and keeps the 120 hold.
+  - The model sleeping 11.5 s gives `204` after 10.0 s.
+  - Delete while the model runs gives `404`, and the hold cascades.
+  - With 1,381 held today the next request gets `204 not_reserved` with no model call.
+  - A policy reinstall after the proof gives `204 ineligible`.
+  - A suggestion intake gets no proof.
+  - With the flag off there is no proof, the response is `204`, and the model is not called.
+  - The fixture also checks the exact model request: the schema and limits, the question fenced last, no ids, IPs or bearers, and the style note first.
+  - A privacy sweep confirms that no D1 row or log line holds the question, the answer, the style or the key, and that summary events carry only `operation`, `outcome` and `request_id`.
+- **Live (`--live --style FILE`, 1 call).** The real `gemma-sea-lion-v4-27b-it` returned `200` in 4.5 s with 976 characters, naming all four cards, and settled at 58 Neurons. The log recorded only `shown`.
+- **Note for staging.** `SUMMARY_PROOF_KEY` and `SUMMARY_STYLE` must be set with `wrangler secret put`, never under `[vars]`. Wrangler prints plain vars in its startup binding table.
+- The existing `smoke-reading-local.py` was rerun after the endpoint change and still passes, flag unset.
+
+## 2026-12-23 · SPEC-006 summary endpoint (local, flag off)
+
+`POST /v1/readings/{id}/summary` is in the client Worker ([OpenAPI 0.4.0](../docs/api/client/openapi.yaml)).
+- **Proof.** Intake returns `summary_proof` only for a cleared typed question with a screened pair, and only when the summary is configured. The proof is an HMAC-SHA256 over the session, release, pair, trimmed question, policy generation and a one-hour expiry. Nothing is stored (`summary/proof.rs`).
+- **Service.** The service loads the reading with the bearer and checks the proof, expiry and active typed-policy generation. It requires both stages answered, builds the model input from the saved cards and text only, and reserves once. It calls `gemma-sea-lion-v4-27b-it` with a 10 s deadline and settles the reported Neurons. It reloads the reading to drop a late answer, then runs the §8 check (`summary/service.rs`).
+- **Ledger.** Migration `0009_reading_summary.sql` keys one row per reading, cascading on delete. The cap is 1,500 a day, with the D41 five-minute rollover. It sits beside the 8,000 Clef budget, never inside it.
+- **Outcomes.** 200 returns a checked summary. 204 means no summary: off, used, cap full, timeout, provider error, stale or rejected. 404 covers a mismatched reading, bearer, proof or question, or no consent. Logs carry only `operation: summary` and an outcome code.
+- **Configuration.** `SUMMARY_ENABLED = "0"` in every env, plus secrets `SUMMARY_PROOF_KEY` (64 hex characters) and optional `SUMMARY_STYLE` (the owner's private style note). The frontend calls the real API only when built with `NEXT_PUBLIC_SUMMARY=1`, and the consent text says the question goes to Cloudflare AI.
+- **Verification.** Client suite 97 lib tests and HTTP tests passed. The local D1 suites passed, including two new ledger tests. The admin `d1_readings` suite passed. The wasm build and Clippy are clean. The 2026-12-21 simulator on ports 3156/3157 is still running from that session, so the browser fixture test was not rerun.
+- **Not done.** Not committed, pushed, migrated remotely or deployed (D62).
+
+## 2026-12-23 · SPEC-006 prompt and output check (Rust)
+
+The new module `client/src/readings/summary.rs` builds the gemma-sea-lion-v4-27b-it input from the allowed facts, with the question fenced as data. It also accepts or rejects the output under §3.8. 11 unit tests cover it. Spec amendments approved by the owner on 2026-12-22: 10 s deadline, 1,300 characters, small numbers tied to the card picture. The simulator and the frontend use 10 s and 1,300 to match. On a local run of 40 questions through `wrangler dev --remote` (free pool), 36 of 40 passed the automatic check. The owner's Thai review of round 3 is still pending. Next: `POST /v1/readings/{id}/summary` in the Worker with proof, an atomic reservation from the shared Clef ledger capped at 1,500 per day, and `SUMMARY_ENABLED` off by default. The owner's style note is a runtime secret and never committed. Not committed, pushed or deployed.
+
+## 2026-12-21 · SPEC-006 personalized reading
+
+[SPEC-006](docs/specs/SPEC-006-personalized-reading.md) passed Spectre review and received owner approval under D62. Local simulator implemented and tested. See [results](docs/plans/SPEC-006-local/00_OVERVIEW.md). The real Worker and Engine A are unchanged. Planner credits were unavailable, so the orchestrator performed local planning and checks. Still pending independent review, a real adapter with atomic shared budget and output safety, and Thai scoring before rollout. No live inference, git publication or cloud changes.
+
+## 2026-12-21 · SPEC-005 customer membership
+
+**IDLE** · [SPEC-005](docs/specs/SPEC-005-customer-membership.md) completed locally under D61. The frontend account page and save control use the private Members entrypoint in the client Worker. Migrations 0007 and 0008 introduce separate LINE and Google accounts, short-lived flows, sessions and opt-in links to the original 30-day reading. Guest access remains available. The build flag is NEXT_PUBLIC_MEMBERS=1. Default remote environments have no member binding or provider setup.
+
+[Verification](docs/plan-records/SPEC-005-gateway/security-audit.md) covers the Node suite, local D1 through both Workers, mobile browser checks, frontend build and Rust regression. The existing admin surface test now includes the protected ai-quota GET. No admin runtime changes. Only synthetic OAuth and local fixtures were used. After local verification the owner approved commit, push and staging deployment. Staging targets the existing customer workers.dev site and its client backend. See TODO-005 and [gateway setup](docs/architectures/member-gateway.md) for provider activation. Payment remains out of scope.
+
+## 2026-12-16 · Daily Clef rollover
+
+Owner approved staging rollover under D41. Client admission and Admin snapshot use D1 time. Yesterday's pending holds count until 00:05 UTC and expire automatically even without a cleanup run. Admission prunes rows older than yesterday in bounded batches. No migration, manual balance edit, policy change or paid inference required. The pilot still reserves 1,431 per call without a verified same-day usage mapping.
+
+## 2026-12-16 · Owner quota view
+
+GET /v1/admin/ai-quota and the Admin /ai-quota/ page report the D41 application budget from the active policy and D1 reservations. Keep the limit, per-call calculation and UTC inclusion rule in sync with client admission. This view does not query Cloudflare usage, release holds, or change policy. No migration required. Deploy the Admin API before the Admin UI.
+
+The local D1 regression covers five outstanding 1,431-Neuron reservations carried into a new day. The remaining 845 Neurons cannot cover another call. The Chrome fixture also covers refresh failure, recovery, closed mode and non-owner access.
+
+## 2026-12-15 · Thai intake wording and Clef review
+
+The staging release covers customer-facing wording only. The Gemini handoff, frozen candidate, raw runs, 62-case review, quota evidence and support questions are in the private sibling folder `../maemorkratai/knowledge-prep/2026-12-15-clef-thai/` relative to the repo root. The closed candidate is for review only. The local harness reached the live Clef binding. Its scoring mirror cleared 33 ordinary cases and blocked 29 others, with 12 reason mismatches. Only six ordinary cases qualified for both automatic recommendations. Confirm labels with the owner and verify exact outcomes and billing semantics before typed activation. Staging stays predefined-only. Keep the live policy unchanged.
+
 ## 1. Executive Summary & Progress
+
+### SPEC-003 staging deployment, 2026-12-14
+
+Deployed the backend from `45bfb00` to staging. D1 migrations 0003–0005 applied (five applied in total). Added the client reading limiter secret. Admin Worker version `c6b58f97-dbe8-427d-9efb-e3f939376ba5`; client Worker version `406ef02a-b93a-46b4-a0ba-99d96f7ea0cb`.
+
+Post-deploy checks returned 200 for the 78-card public catalog and admin JWKS, and 401 for the unauthenticated knowledge release and reading-list routes. Reading options returned 503. Staging D1 contained zero active releases and zero policy activations.
+
+The owner approved the synthetic 2 MiB upload measurement. At 12:17 ICT, staging returned HTTP 201 for `staging-measure-1797223767563`, revision 1 (request `f0f50ec5-81e4-46a1-b808-879f7b735bd0`, Cloudflare Ray `a69abdf718d23f70-SIN`). D1 retained all 2,097,152 bytes in 64 chunks and wrote one upload audit row. The Cloudflare tail recorded 572 ms CPU and 1,068 ms Worker wall time. D1 aggregate analytics did not expose a write batch for the request. Query Insights returned sampled per-statement data, which cannot establish the duration of this batch. Staging Worker tracing was not configured. The synthetic draft remains in staging as evidence. CPU exceeded the 10 ms Workers Free allowance. Confirm the intended plan against D53 before uploading real release data. Frontend staging deploys remain pending.
+
+The owner approved temporary tracing and a second synthetic upload. The 12:24:13 ICT request returned HTTP 201 for `staging-measure-1797225750761`, revision 1, and persisted all 64 chunks and one upload audit row. Cloudflare Ray ID `a69ac7ee2d889b93-SIN`, request ID `ffc9b06e-6173-4b25-9c80-17c9045c4b59`. Tail recorded 435 ms Worker CPU and 867 ms Worker wall time. The temporary version `bba7b393-a5e7-422f-a5c1-0dfc43c22a71` had tracing enabled. Restored and verified version `c6b58f97-dbe8-427d-9efb-e3f939376ba5` at 100%, with all original observability settings. The owner supplied Cloudflare Dashboard evidence for trace `a4d14b03efb3a7feadb8dc0963088105`. The completed write `d1_batch` span `ae31de3cfb6bc160` took **369 ms**, with `changed_db=true` and `served_by_primary=true` (SIN). The dashboard identified the account plan as Workers Free. The staging measurement is complete. At 435 ms, upload CPU exceeded the 10 ms Free allowance, so the owner must decide whether to use Workers Paid before any real release upload (D53). Both synthetic releases remain as drafts.
+
+The owner chose to keep Workers Free and authorized frontend-admin staging and the eventual Gemini staging release under D59. The upload optimization preserves whole-release validation and the atomic D1 batch. It skips canonical serialization and field digests when no evidence can carry forward, and binds release chunks as hex text decoded by SQLite `unhex()`. Existing release bytes, digests, revisions, evidence and API contracts retain their formats. Engine A and knowledge-store tests, the admin browser test, and a 2 MiB Unicode round trip through the local Wasm Worker passed. Deployed the optimized admin API Worker `ad47b355-147f-4003-a97b-7c700418c236` and the frontend-admin staging Worker `fd92dc1b-c73e-4976-9de0-c976d35d8208`. The public admin pages and staging CORS preflight responded successfully. The authenticated staging benchmarks all returned HTTP 201, and D1 stored every byte. The 68-byte control used 9 ms CPU. The two 838,840-byte fixtures matching the private Gemini file used 228 ms and 84 ms CPU (Ray IDs `a69af7f23da43e5f-SIN` and `a69af96549d5ce7d-SIN`). The 2 MiB fixture used 152 ms CPU (Ray ID `a69af89acec2a8fa-SIN`), down from 435 ms in the prior traced run. The upload still exceeds the 10 ms Free budget for representative releases. The original Gemini release remains in its private folder and local D1. It was neither uploaded nor published on staging.
+
+The owner approved [SPEC-003d](docs/specs/SPEC-003d-bounded-knowledge-upload.md) on 2026-12-14 in [D60](docs/decisions/D60.md). The [two-plan estimate](docs/plans/SPEC-003d-ESTIMATE.md) covers upload and draft commit, then readiness, confirmation, publication and UI. The SQLite spike verified atomic byte-preserving promotion, and the isolated Rust spike verified versionable SHA-256 checkpoints. Local implementation now includes the byte-range and retry rules, versioned SHA-256 checkpoints, additive upload job tables and the guarded D1 part append. Engine A and knowledge-store passed 100 tests. The local D1 case verified that expired, out-of-order and unauthorized appends write nothing, a failed insert leaves progress unchanged, and accepted parts preserve exact bytes. The Wasm target passed Clippy for knowledge-store. These are store building blocks. Server-side incremental JSON validation, remaining job routes, atomic promotion, bounded review and frontend integration remain to be completed. The staging gate remains pending for the new API.
+
+The next local slice added a resumable JSON syntax scanner, shared byte offsets for syntax and SHA-256, and guarded transfer sealing and bounded reads in D1. The scanner preserves UTF-8 and escape sequences across work units. Local tests exercised replays at every byte, a dense 2 MiB fixture, malformed JSON, exact digests, incomplete or foreign seals and partial reads after sealing. Engine A and knowledge-store passed 110 tests, both crates passed Wasm Clippy, and both local D1 upload tests passed.
+
+The typed upload validator checkpoints the scanner, SHA-256 and record builder together. A text item keeps its parent ordinal and can arrive before its parent identity. Engine A checks typed fields, rule normalization, catalog references and templates, and derives field digests using the same helpers as the whole-file verifier. The file digest must match the sealed job and the decoded release ID must match the intended target. Local parity tests cover forward references, bad scores and references, duplicate identities, escaped duplicate keys, normalized evidence and a dense valid 2 MiB fixture. A guarded D1 write persists private typed records and the parser checkpoint together.
+
+The admin Worker now serves the seven resumable upload operations in [admin OpenAPI v0.5.0](../docs/api/admin/openapi.yaml). The server indexes the catalog before checking the remaining records in bounded pages. Identical part and checkpoint replays return current progress. After validation, a separate advance commits the draft, original 32 KiB payload chunks, qualifying evidence, audit and retry receipt in one guarded D1 transaction. Each new admission reaps a bounded page for the oldest expired job. The legacy content route returns the parsed release JSON in its existing response envelope. The suite passed 491 host tests and 10 upload-related local D1 tests, including authenticated HTTP, bad digest and references, exact stored bytes, stale replay, audit rollback, and source and target evidence guards. The UI and bounded review and publish operations are pending. Multiple-error diagnostic ordering still needs legacy parity coverage. Measure the full Free-plan path on staging before transferring the real Gemini release. No new staging deployment was made in this slice.
+
+The release-built Wasm Worker also passed an authenticated loopback smoke on isolated local D1. A 2 MiB synthetic Thai payload used 256 transfer parts and 262 advance requests. The legacy content route returned 404 before promotion and the draft at revision 1 after it. D1 preserved all 2,097,152 bytes in 64 BLOB chunks. Replaying the commit returned the same receipt and left one upload audit row. These checks establish local behavior. The Free-plan CPU gate still needs staging traces.
+
+On 2026-12-14 at 14:16 ICT, applied `0006_knowledge_upload_jobs.sql` to `maemorkratai-db-staging` and deployed commit `7163456` from [draft PR #9](https://github.com/riwjung/MaeMorKrataiCenter/pull/9) to the Admin Worker staging environment. Cloudflare reported version `bf2bf60a-b67d-4f3e-a10c-baccf053cb6d` serving 100% of traffic. D1 reported all five upload tables. The post-deploy probes returned 200 for JWKS, 401 with `no-store` for unauthenticated release and upload requests, and 204 for the allowed admin frontend origin preflight. The authenticated synthetic upload and the Workers Free CPU measurement are pending on staging. The real Gemini release remains private.
+
+### SPEC-003d staging upload CPU test, 2026-12-14
+
+The authenticated 2 MiB synthetic release `staging-bounded-1797243620` committed as draft revision 1. D1 matched all 2,097,152 original bytes and the full SHA-256 across 64 chunks. The commit retry returned the same receipt and D1 recorded one upload audit. The job accepted 256 parts and committed at checkpoint 630 with 2,506 verified fields. All 912 test requests returned HTTP 200 and had matching CPU observations. 494 exceeded 10 ms. Part append peaked at 92 ms with 112 of 256 over budget, while validation advances peaked at 140 ms with 369 of 629 over budget. Before Tracing was enabled, 76 of 111 validation advances exceeded 10 ms and the maximum was 47 ms. The final commit used 10 ms CPU and 111 ms Worker wall time, and commit replay used 9 ms CPU. The upload path therefore fails the Workers Free gate.
+
+The owner approved temporary Tracing. The commit ran on version `5068404b-8e9f-4af2-ad70-a435c3229463` at about 17:24:37 ICT, request `mmk-c3b62db9729344a0a79d4f67c1ff0118`, Ray `a69c7ff9edf0fd6d-SIN`. Restored `bf2bf60a-b67d-4f3e-a10c-baccf053cb6d` to 100% and verified the Worker observability setting is null again. The Cloudflare telemetry API returned 403 for the CLI credential. The exact write `d1_batch` duration needs the matching Dashboard span. The Gemini release remains private and the synthetic release stays in staging as a draft.
+
+### SPEC-003d upload CPU changes, local
+
+The admin Wasm Worker verifies ES256 signatures with Web Crypto. Requests still resolve the current JWKS, verify JWT claims, and look up account status and role. The normal part append returns progress in the guarded D1 batch that writes the bytes. SQL binds upload parts and parser checkpoints as hex text that D1 decodes into BLOBs. Scanner steps read the saved checkpoint and next slice together, with at most 4 KiB and 32 events per request. Semantic pages consider up to four records and 4 KiB, and always allow one supported record. Checkpoint and stored part formats stay compatible with existing upload jobs.
+
+An isolated before-and-after Workerd smoke used the same 2 MiB staging fixture and verified every stored byte, one upload audit after commit replay, a tampered signature returning 401, and a disabled account returning 403. Total local Workerd process CPU, including local D1, was 4.46 s before and 1.99 s after for the same 256 transfer requests. Validation used 13.13 s across 629 requests before and 11.49 s across 1,323 requests after. Average local CPU per validation request fell from 20.9 ms to 8.7 ms. This local average does not establish the maximum CPU per request on Cloudflare. The crate suites passed 491 tests, the targeted local D1 suites passed 10, and the Wasm build and Clippy checks passed.
+
+At 20:34 ICT on 2026-12-14, pushed commit `4f55df0` to draft PR #9 and deployed Admin Worker staging version `43e3af4c-a7f2-48a5-877d-c49e9e288559` at 100%. D1 had no pending migrations. Post-deploy probes returned 200 for JWKS, 401 for unauthenticated uploads, and 204 for the admin frontend CORS preflight. The authenticated 2 MiB staging CPU rerun remains pending.
+
+### SPEC-003d second local CPU comparison, 2026-12-14
+
+The local admin Worker builds only the upload routes for requests under the uploads prefix, with the same middleware and per-request authorization. Each scanner step reads job metadata and the matching private checkpoint in one D1 batch. The normal semantic page relies on the existing identity primary key in the guarded transaction. A rejected write checks current progress before looking up duplicates for diagnostics. No migration, API or checkpoint format changed.
+
+The same synthetic 2 MiB Thai fixture ran sequentially on the release Wasm from `4f55df0` and the local changes. Measurements below are CPU deltas for the local Workerd processes around each HTTP request, including local D1. They include negative controls and retries. An earlier comparison under concurrent test load showed higher CPU usage. Neither comparison measures Cloudflare Worker CPU in isolation.
+
+| Local operation | Requests | Mean ms before / after | Max ms before / after | Over 10 ms before / after |
+|---|---:|---:|---:|---:|
+| Send parts | 256 | 5.53 / 5.15 | 12.09 / 11.75 | 5 / 3 |
+| Validation steps | 1,323 | 6.92 / 6.00 | 70.62 / 24.64 | 82 / 45 |
+| Commit and retry | 2 | 22.74 / 18.59 | 40.82 / 33.08 | 1 / 1 |
+| All measured upload requests, including status, start, seal and part retries | 1,629 | | | 97 / 54 |
+
+Both versions preserved all bytes across 64 chunks with one upload audit after replay. An altered JWT returned 401 and a disabled account returned 403. Workspace tests passed (650), along with formatting, host and Wasm Clippy, and the release Worker build. All 11 focused local D1 tests passed, including one rerun after local storage ran out of space during the concurrent build. Duplicate identities within and across pages left the rejected page uncommitted.
+
+These changes are local. Repeat the authenticated synthetic staging measurement after an authorized admin deployment. Check individual Worker CPU values and the final D1 write span before deciding on further tuning. The Free gate remains open and Gemini stays private.
+
+### Admin staging and resumable browser uploads, 2026-12-14
+
+Pushed `38f2ba6` and deployed Admin API staging version `9c3ec538-9b9b-4a61-8b03-96e6ac1ece39`. The admin frontend now drives SPEC-003d uploads and resumes from the server checkpoint. See the [admin instructions](../frontend-admin/README.md) for file reselection. The owner requested deployment without another test run or CPU benchmark. The staging CPU maximum and the browser workflow remain unverified. No Gemini data was transferred in this change.
 
 - **Project Status**: `IDLE (SPEC-003c verified locally 2026-12-13: /gb-verify PASS, OWASP A01-A10 no high or critical finding, plans archived; not committed, not deployed)` · SPEC-002b admin write verified 2026-11-30 (`/gb-verify` PASS, OWASP A01–A10 PASS, plans archived), pushed (`ff6e2fd`, CI green on `20935ac`) and deployed to staging 2026-11-30 (client `b5cf161f`); staging owner checks pass · SPEC-002a verified and deployed to staging 2026-11-26 (admin `7de18622`, client `691103c7`); D13 checks pass; miss CPU above the 10 ms target, accepted for now (D14)
 - **Last Updated**: 2026-12-12 (SPEC-003c plan audit ALIGNED; SPEC-003b verified locally and transferred for Claude Code continuation).

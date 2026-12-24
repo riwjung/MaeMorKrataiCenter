@@ -1,4 +1,4 @@
-use crate::auth::jwt::{verify_jwt_with_jwks, Role};
+use crate::auth::jwt::{verify_request_jwt, Role};
 use crate::error::AppError;
 use crate::middleware::security::RequestId;
 use crate::ports::{AppPorts, UserRecord};
@@ -53,13 +53,15 @@ async fn authenticate_from_parts(
     };
 
     let now = ports.clock.now_secs();
-    let claims = match verify_jwt_with_jwks(
+    let claims = match verify_request_jwt(
         token,
         &jwks,
         &ports.config.jwt_issuer,
         &ports.config.jwt_audience,
         now,
-    ) {
+    )
+    .await
+    {
         Ok(c) => c,
         Err(err) => return Err(err.into_response_with_request_id(&req_id)),
     };

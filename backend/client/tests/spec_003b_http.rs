@@ -172,3 +172,69 @@ fn saved_routes_return_uniform_inaccessible_envelopes() {
         }
     });
 }
+
+#[test]
+fn summary_route_is_off_by_default_and_never_echoes_the_question() {
+    let app = build_router(tiny_store().into_ports(Environment::Staging));
+    let reading = "AQEBAQEBAQEBAQEBAQEBAQ";
+    let bearer = format!("Bearer {}", "A".repeat(43));
+    let marker = "SYNTHETIC-PRIVATE-QUESTION";
+    let proof = "B".repeat(64);
+    let valid =
+        format!(r#"{{"question_text":"{marker}","summary_proof":"{proof}","consent":true}}"#);
+    let declined = valid.replace("true", "false");
+    let extra = valid.replace(r#""consent":true"#, r#""consent":true,"cards":[]"#);
+    block_on(async {
+        for (path, auth, body, expected) in [
+            // Feature off: a well-formed request gets no summary and no error.
+            (
+                format!("/v1/readings/{reading}/summary"),
+                Some(bearer.as_str()),
+                valid.as_str(),
+                StatusCode::NO_CONTENT,
+            ),
+            // Without consent, a bearer or a valid id it looks like any missing reading.
+            (
+                format!("/v1/readings/{reading}/summary"),
+                Some(bearer.as_str()),
+                declined.as_str(),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                format!("/v1/readings/{reading}/summary"),
+                None,
+                valid.as_str(),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                "/v1/readings/a/summary".to_owned(),
+                Some(bearer.as_str()),
+                valid.as_str(),
+                StatusCode::NOT_FOUND,
+            ),
+            // Client-supplied cards or other fields are refused.
+            (
+                format!("/v1/readings/{reading}/summary"),
+                Some(bearer.as_str()),
+                extra.as_str(),
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            let mut req = Request::post(&path).header(header::CONTENT_TYPE, "application/json");
+            if let Some(auth) = auth {
+                req = req.header(header::AUTHORIZATION, auth);
+            }
+            let response = app
+                .clone()
+                .oneshot(req.body(Body::from(body.to_owned())).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected, "{path} {body}");
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+            let bytes = axum::body::to_bytes(response.into_body(), 1 << 16)
+                .await
+                .unwrap();
+            assert!(!String::from_utf8_lossy(&bytes).contains(marker));
+        }
+    });
+}

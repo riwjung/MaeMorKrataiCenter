@@ -29,6 +29,15 @@ impl D1Readings {
 
 #[async_trait]
 impl ReadingAdminStore for D1Readings {
+    async fn quota(&self) -> Result<crate::knowledge::quota::Quota, AppError> {
+        use crate::knowledge::quota;
+        let sets = self.db.query_rows(vec![quota::statement()]).await?;
+        let rows = sets
+            .first()
+            .ok_or_else(|| AppError::internal("missing quota result"))?;
+        quota::parse(rows)
+    }
+
     async fn list_readings(
         &self,
         filter: ReadingFilter,

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MaeMorKratai Client Backend API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Public client contract for master data and anonymous 3+1 readings.
 
@@ -623,6 +623,101 @@ paths:
       security:
         -
           ReadingBearer: []
+  /v1/readings/{id}/summary:
+    parameters:
+      -
+        in: "path"
+        name: "id"
+        required: true
+        schema:
+          type: "string"
+          pattern: "^[A-Za-z0-9_-]{22}$"
+    post:
+      tags: ["readings"]
+      operationId: "summarizeReading"
+      summary: "SPEC-006: one opt-in AI summary for a revealed reading."
+      description: |
+        Off unless the Worker sets `SUMMARY_ENABLED=1` and `SUMMARY_PROOF_KEY`. Send the trimmed
+        question that was screened and the `summary_proof` from the intake response. The server
+        reads the cards from the saved reading, reserves one attempt per reading inside a daily
+        cap, waits up to 10 s and checks the output before returning it. The question and summary
+        are never stored, logged or echoed.
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              type: "object"
+              additionalProperties: false
+              required: ["question_text", "summary_proof", "consent"]
+              properties:
+                question_text:
+                  type: "string"
+                  minLength: 1
+                  maxLength: 300
+                summary_proof:
+                  type: "string"
+                  pattern: "^[A-Za-z0-9_-]{64}$"
+                consent:
+                  type: "boolean"
+                  const: true
+      responses:
+        "200":
+          description: "Checked summary."
+          headers:
+            Cache-Control:
+              schema:
+                type: "string"
+                const: "no-store"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                additionalProperties: false
+                required: ["answer_th", "reasoning_th", "next_step_th", "evidence_positions"]
+                properties:
+                  answer_th:
+                    type: "string"
+                  reasoning_th:
+                    type: "string"
+                  next_step_th:
+                    type: "string"
+                  evidence_positions:
+                    type: "array"
+                    minItems: 2
+                    maxItems: 2
+                    prefixItems:
+                      - type: "string"
+                        enum: ["past", "present", "future"]
+                      - type: "string"
+                        const: "expansion"
+        "204":
+          description: "No summary: feature off, already used, cap full, timeout, provider error, stale proof or policy, unanswered stage, or output rejected. Keep the original reading."
+          headers:
+            Cache-Control:
+              schema:
+                type: "string"
+                const: "no-store"
+        "400":
+          description: "Malformed body or unknown fields."
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: "Reading, bearer, proof or question does not match, or consent is false."
+          headers:
+            Cache-Control:
+              schema:
+                type: "string"
+                const: "no-store"
+          content:
+            "application/json":
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+      security:
+        -
+          ReadingBearer: []
 components:
   securitySchemes:
     ReadingBearer:
@@ -1058,6 +1153,10 @@ components:
               $ref: "#/components/schemas/ReadingPair"
             -
               type: "null"
+        summary_proof:
+          type: "string"
+          pattern: "^[A-Za-z0-9_-]{64}$"
+          description: "SPEC-006. Only for a cleared typed question with a screened pair while the summary is enabled. Valid for 1 hour."
         confirmation:
           anyOf:
             -

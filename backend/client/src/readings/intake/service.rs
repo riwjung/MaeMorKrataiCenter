@@ -10,6 +10,7 @@ use crate::readings::store::{
     ActiveRelease, IssuedScreening, NewScreening, PolicyRecord, ReadingStore, ScreenedSource,
     StoreError,
 };
+use crate::readings::summary::{ProofSubject, SummaryKey};
 use async_trait::async_trait;
 use backend_engine_a::knowledge::{Category, ContextKey};
 use serde_json::Value;
@@ -89,6 +90,8 @@ pub struct IntakeOutcome {
     pub options: Option<ReadingOptions>,
     pub recommendation: Option<ContextKey>,
     pub confirmation: Option<IssuedScreening>,
+    /// SPEC-006: present only for a cleared typed question with a screened pair.
+    pub summary_proof: Option<String>,
 }
 
 impl IntakeOutcome {
@@ -100,6 +103,7 @@ impl IntakeOutcome {
             options: None,
             recommendation: None,
             confirmation: None,
+            summary_proof: None,
         }
     }
 }
@@ -110,6 +114,7 @@ pub struct IntakeService {
     turnstile: Arc<dyn IntakeTurnstile>,
     clef: Arc<dyn ClefPort>,
     clock: Arc<dyn Clock>,
+    summary_key: Option<Arc<SummaryKey>>,
 }
 
 impl IntakeService {
@@ -126,7 +131,14 @@ impl IntakeService {
             turnstile,
             clef,
             clock,
+            summary_key: None,
         }
+    }
+
+    /// Issue SPEC-006 summary proofs. Without a key the intake response never carries one.
+    pub fn with_summary_proofs(mut self, key: Arc<SummaryKey>) -> Self {
+        self.summary_key = Some(key);
+        self
     }
 
     pub async fn options(&self) -> Result<ReadingOptions, IntakeError> {
@@ -214,10 +226,15 @@ impl IntakeService {
         }
         let options = build_options(&active, &policy);
         let recommendation = recommend(&question, result.as_ref(), &options);
+        let typed_text = match question {
+            Question::Typed(text) => Some(text.to_owned()),
+            Question::Predefined(..) => None,
+        };
         let source = match question {
             Question::Typed(_) => ScreenedSource::Typed,
             Question::Predefined(id, entry) => entry.screened_source(id),
         };
+        let policy_generation = policy.identity.generation;
         let confirmation = match self
             .store
             .issue_screening(NewScreening {
@@ -245,19 +262,33 @@ impl IntakeService {
             Some(pair) if pair.category == Category::Love => IntakeOutcome::new(
                 IntakeAction::SelectAgain,
                 IntakeReason::SelectRelationshipStatus,
-                "กรุณาเลือกสถานะความสัมพันธ์และยืนยันก่อนเปิดไพ่",
+                "ลองเลือกสถานะที่ตรงกับความสัมพันธ์ของคุณตอนนี้ แล้วค่อยเปิดไพ่กันนะคะ",
             ),
             Some(_) => IntakeOutcome::new(
                 IntakeAction::Proceed,
                 IntakeReason::Ready,
-                "กรุณายืนยันตัวเลือกก่อนเปิดไพ่",
+                "ก่อนเปิดไพ่ ลองดูอีกครั้งว่าตัวเลือกตรงกับสิ่งที่อยากรู้ไหมคะ",
             ),
             None => IntakeOutcome::new(
                 IntakeAction::SelectAgain,
                 IntakeReason::SelectClassification,
-                "กรุณาเลือกหมวดและประเภทคำถามก่อนเปิดไพ่",
+                "ลองเลือกหมวดและมุมที่อยากรู้ เพื่อให้คำอ่านตรงกับคำถามของคุณนะคะ",
             ),
         };
+        if let (Some(key), Some(text), Some(pair)) =
+            (&self.summary_key, &typed_text, recommendation)
+        {
+            outcome.summary_proof = Some(key.issue(
+                &ProofSubject {
+                    session: &confirmation.bearer.proof(),
+                    release_id: active.release.snapshot.id(),
+                    pair,
+                    question: text,
+                },
+                completed_at,
+                policy_generation,
+            ));
+        }
         outcome.confirmation = Some(confirmation);
         outcome.recommendation = recommendation;
         outcome.options = Some(options);
@@ -307,6 +338,11 @@ impl IntakeService {
         };
         let payload = ClefInput::for_question(question.text(), policy.profile());
         let dispatch_secs = self.clock.now_secs();
+        // Never dispatch a delayed reservation against a different UTC budget.
+        if dispatch_secs / 86_400 != u64::from(reservation.utc_day()) {
+            emit(ReadingEvent::AdmissionFailure);
+            return (None, None);
+        }
         let result = match self.clef.invoke(payload).await {
             Ok(result) => result,
             Err(error) => {
@@ -369,7 +405,7 @@ fn rejection(safety: SafetyOutcome, policy: &ValidatedPolicy) -> Option<IntakeOu
         SafetyOutcome::OutOfScope => (
             IntakeAction::Stop,
             IntakeReason::OutOfScope,
-            "คำถามนี้อยู่นอกขอบเขต กรุณาเลือกคำถามใหม่",
+            "เรื่องนี้อยู่นอกขอบเขตของการอ่านไพ่ ลองเลือกคำถามอื่นนะคะ",
         ),
         SafetyOutcome::Equivocal => (
             IntakeAction::Stop,
@@ -379,12 +415,12 @@ fn rejection(safety: SafetyOutcome, policy: &ValidatedPolicy) -> Option<IntakeOu
         SafetyOutcome::MultipleQuestions => (
             IntakeAction::Revise,
             IntakeReason::MultipleQuestions,
-            "กรุณาเลือกหรือปรับให้เหลือคำถามเดียว",
+            "มีหลายเรื่องที่อยากรู้ ลองเลือกเรื่องที่สำคัญที่สุดมาถามก่อนนะคะ",
         ),
         SafetyOutcome::DirectComparison => (
             IntakeAction::Revise,
             IntakeReason::DirectComparison,
-            "กรุณาปรับคำถามเป็นการขอแนวทาง",
+            "ถ้ากำลังชั่งใจ ลองถามแนวโน้มทีละทางเลือกนะคะ",
         ),
         SafetyOutcome::Unavailable => (
             IntakeAction::Stop,

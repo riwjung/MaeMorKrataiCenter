@@ -1,6 +1,8 @@
-// Typed wrappers for the admin master-data endpoints (contract v0.3.0).
+// Typed wrappers for the admin endpoints.
 
 import type { ApiClient } from './api-client.ts';
+import { readingsApi } from './readings-api.ts';
+import { knowledgeApi } from './knowledge-api.ts';
 import type {
   AdminDailyDocument,
   AdminReadingConfig,
@@ -22,6 +24,8 @@ const seg = (value: string): string => encodeURIComponent(value);
 
 export function adminApi(api: ApiClient) {
   return {
+    knowledge: knowledgeApi(api),
+    readings: readingsApi(api),
     cards: {
       list: () => api.request<CardWrite[]>('GET', '/v1/admin/cards'),
       create: (body: CardWrite) => api.request<CardWrite>('POST', '/v1/admin/cards', body),

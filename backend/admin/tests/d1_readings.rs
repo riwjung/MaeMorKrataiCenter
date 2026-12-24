@@ -408,3 +408,134 @@ fn failed_audit_insert_returns_no_trace_and_leaves_no_row() {
     assert!(error.contains("forced audit failure"), "{error}");
     assert!(audit_rows(&db).is_empty());
 }
+
+#[test]
+#[ignore = "requires local D1"]
+fn quota_counts_pending_across_midnight_but_only_today_settled() {
+    use backend_admin::knowledge::quota::{parse, statement};
+    use sha2::{Digest, Sha256};
+    let db = db("admin_ai_quota");
+    let snapshot_at = |seconds: u64| {
+        let sql = statement()
+            .sql
+            .replace("unixepoch()", &(20000 * 86400 + seconds).to_string());
+        let rows = db.query(&sql);
+        parse(&[rows[0]["row_json"].as_str().unwrap().to_owned()]).unwrap()
+    };
+    let snapshot = || snapshot_at(299);
+    assert_eq!(snapshot().calls_available, 0);
+    let policy=br#"{"version":"trial","mode":"typed","billing_evidence":{"max_billable_input_tokens":65536,"max_billable_neurons_per_million_tokens":21819,"additional_neurons_per_call":1,"verified_usage":null}}"#;
+    let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(policy));
+    let material = URL_SAFE_NO_PAD.encode(policy);
+    db.exec(&format!("INSERT INTO reading_policy_versions(version,digest,material) VALUES('trial','{digest}','{material}');
+    INSERT INTO reading_policy_activations(generation,version,catalog_json) VALUES(1,'trial','{{}}');
+    INSERT INTO reading_clef_reservation SELECT printf('%036d',value),20000-1,1431,0 FROM json_each('[1,2,3,4,5]');
+    INSERT INTO reading_clef_reservation VALUES(printf('%036d',6),20000-1,100,1);")).unwrap();
+    let q = snapshot();
+    assert_eq!((q.carried, q.remaining, q.calls_available), (7155, 845, 0));
+    assert_eq!(q.per_call, Some(1431));
+    assert!(!q.verified_usage);
+    db.exec("UPDATE reading_clef_reservation SET settled=1 WHERE reservation_id=printf('%036d',1);
+    UPDATE reading_clef_reservation SET utc_day=20000 WHERE reservation_id IN (printf('%036d',2),printf('%036d',6));").unwrap();
+    let q = snapshot();
+    assert_eq!(
+        (
+            q.pending_today,
+            q.carried,
+            q.settled_today,
+            q.remaining,
+            q.calls_available
+        ),
+        (1431, 4293, 100, 2176, 1)
+    );
+    assert_eq!((q.pending_count, q.settled_count), (4, 1));
+    let q = snapshot_at(300);
+    assert_eq!(
+        (q.carried, q.pending_count, q.remaining, q.calls_available),
+        (0, 1, 6469, 4)
+    );
+    assert!(parse(&["{}".into()]).is_err());
+}
+
+#[test]
+#[ignore = "requires local D1"]
+fn quota_reports_summary_holds_beside_the_clef_budget() {
+    use backend_admin::knowledge::quota::{parse, statement};
+    use sha2::{Digest, Sha256};
+    let db = db("admin_ai_quota_summary");
+    let day: u64 = 20000;
+    let snapshot_at = |seconds: u64| {
+        let sql = statement()
+            .sql
+            .replace("unixepoch()", &(day * 86400 + seconds).to_string());
+        let rows = db.query(&sql);
+        parse(&[rows[0]["row_json"].as_str().unwrap().to_owned()]).unwrap()
+    };
+    let s = snapshot_at(299).summary;
+    assert_eq!((s.limit, s.per_call, s.remaining), (1500, 120, 1500));
+    assert_eq!(s.calls_available, 0, "no policy: summaries cannot run");
+    let seeds: Vec<String> = (1..=6)
+        .map(|n| seed_sql(n, day * 86400 - 600, BASELINE_READY, None, None))
+        .collect();
+    seed(&db, &seeds);
+    let policy = br#"{"version":"trial","mode":"typed","billing_evidence":null}"#;
+    let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(policy));
+    let material = URL_SAFE_NO_PAD.encode(policy);
+    let id = |n| lit(&reading_id(n));
+    db.exec(&format!(
+        "INSERT INTO reading_policy_versions(version,digest,material) VALUES('trial','{digest}','{material}');
+         INSERT INTO reading_policy_activations(generation,version,catalog_json) VALUES(1,'trial','{{}}');
+         INSERT INTO reading_summary_reservation VALUES({},{day},57,1),({},{day},54,1),({},{day},120,0),
+             ({},{},120,0),({},{},61,1),({},{},120,0);
+         INSERT INTO reading_clef_reservation VALUES(printf('%036d',1),{day},1431,0);",
+        id(1),
+        id(2),
+        id(3),
+        id(4),
+        day - 1,
+        id(5),
+        day - 1,
+        id(6),
+        day - 2,
+    ))
+    .unwrap();
+    let q = snapshot_at(299);
+    let s = &q.summary;
+    // Yesterday's settled row and the two-day-old hold are out; yesterday's hold is carried.
+    assert_eq!(
+        (s.settled_today, s.pending_today, s.carried, s.remaining),
+        (111, 120, 120, 1149)
+    );
+    assert_eq!(
+        (s.settled_count, s.pending_count, s.calls_available),
+        (2, 2, 9)
+    );
+    // The Clef budget is untouched by summary rows, and the reverse.
+    assert_eq!(
+        (q.pending_today, q.remaining, q.settled_count),
+        (1431, 6569, 0)
+    );
+    let s = snapshot_at(300).summary;
+    assert_eq!((s.carried, s.pending_count, s.remaining), (0, 1, 1269));
+    let policy = br#"{"version":"pre","mode":"predefined_only","billing_evidence":null}"#;
+    let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(policy));
+    let material = URL_SAFE_NO_PAD.encode(policy);
+    db.exec(&format!(
+        "INSERT INTO reading_policy_versions(version,digest,material) VALUES('pre','{digest}','{material}');
+         INSERT INTO reading_policy_activations(generation,version,catalog_json) VALUES(2,'pre','{{}}');"
+    ))
+    .unwrap();
+    let s = snapshot_at(300).summary;
+    assert_eq!(
+        (s.remaining, s.calls_available),
+        (1269, 0),
+        "no typed questions, no proofs"
+    );
+    // A deleted reading takes its hold with it.
+    db.exec(&format!(
+        "DELETE FROM reading_sessions WHERE reading_id={};",
+        id(3)
+    ))
+    .unwrap();
+    assert_eq!(snapshot_at(300).summary.pending_count, 0);
+}

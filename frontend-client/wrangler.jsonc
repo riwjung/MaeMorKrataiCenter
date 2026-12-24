@@ -4,10 +4,24 @@
   "main": "cloudflare/worker.mjs",
   "compatibility_date": "2026-11-01",
   "previews": {},
+  "env": {
+    "staging": {
+      "name": "mmk-frontend-client",
+      "services": [
+        { "binding": "MEMBER_SERVICE", "service": "maemorkratai-backend-client-staging", "entrypoint": "Members" }
+      ]
+    },
+    "members-local": {
+      "name": "mmk-frontend-members-dev",
+      "services": [
+        { "binding": "MEMBER_SERVICE", "service": "maemorkratai-backend-client-dev", "entrypoint": "Members" }
+      ]
+    }
+  },
   "assets": {
     "directory": "./out",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/scene/*.mp4"]
+    "run_worker_first": ["/scene/*.mp4", "/v1/member/*"]
   }
 }

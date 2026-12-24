@@ -9,6 +9,8 @@ pub enum Param {
     Text(String),
     Int(i64),
     Blob(Vec<u8>),
+    /// Bind binary data as hex text to a SQL `unhex()` parameter.
+    HexBlob(Vec<u8>),
     Null,
 }
 
@@ -20,6 +22,7 @@ impl Param {
             Self::Text(text) => format!("CAST(X'{}' AS TEXT)", hex::encode(text.as_bytes())),
             Self::Int(number) => number.to_string(),
             Self::Blob(bytes) => format!("X'{}'", hex::encode(bytes)),
+            Self::HexBlob(bytes) => format!("'{}'", hex::encode(bytes)),
             Self::Null => "NULL".to_owned(),
         }
     }

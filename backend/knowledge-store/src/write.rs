@@ -8,7 +8,8 @@ use crate::guard::{self, check};
 use crate::release::{Header, ReleaseState, CHUNK_BYTES, MAX_RELEASE_BYTES};
 use crate::stmt::{Param, Stmt};
 use backend_engine_a::knowledge::{
-    parse_release_json, Diagnostic, DiagnosticCode, Evidence, ReleaseId, ReleaseSnapshot,
+    parse_release_json, validate_release_json, Diagnostic, DiagnosticCode, Evidence, ReleaseId,
+    ReleaseSnapshot,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -114,6 +115,13 @@ fn chunk_inserts(id: &ReleaseId, body: &[u8]) -> Vec<Stmt> {
 /// Validates a complete release body for `target`: size, the SPEC-003a validator and the
 /// release ID. Runs before any read of stored rows.
 pub fn validate_upload(target: &ReleaseId, body: &[u8]) -> Result<ReleaseSnapshot, StoreError> {
+    check_upload_size(body)?;
+    let snapshot = parse_release_json(body).map_err(StoreError::InvalidKnowledge)?;
+    check_upload_id(target, snapshot.id())?;
+    Ok(snapshot)
+}
+
+fn check_upload_size(body: &[u8]) -> Result<(), StoreError> {
     if body.len() > MAX_RELEASE_BYTES {
         return Err(StoreError::InvalidKnowledge(vec![Diagnostic::new(
             DiagnosticCode::InvalidValue,
@@ -121,11 +129,14 @@ pub fn validate_upload(target: &ReleaseId, body: &[u8]) -> Result<ReleaseSnapsho
             "input_size",
         )]));
     }
-    let snapshot = parse_release_json(body).map_err(StoreError::InvalidKnowledge)?;
-    if snapshot.id() != target {
+    Ok(())
+}
+
+fn check_upload_id(target: &ReleaseId, id: &ReleaseId) -> Result<(), StoreError> {
+    if target != id {
         return Err(StoreError::ReleaseIdMismatch);
     }
-    Ok(snapshot)
+    Ok(())
 }
 
 /// Evidence that still proves a value of `snapshot`.
@@ -157,7 +168,21 @@ pub fn plan_upload(
     expected_revision: Option<u64>,
     audit: Option<&AuditActor>,
 ) -> Result<Vec<Stmt>, StoreError> {
-    let snapshot = validate_upload(target, body)?;
+    let has_evidence = existing.is_some_and(|(_, evidence)| !evidence.is_empty())
+        || source.is_some_and(|(_, _, evidence)| !evidence.is_empty());
+    let snapshot = if has_evidence {
+        Some(validate_upload(target, body)?)
+    } else {
+        check_upload_size(body)?;
+        let id = validate_release_json(body).map_err(StoreError::InvalidKnowledge)?;
+        check_upload_id(target, &id)?;
+        None
+    };
+    let carry = |evidence: &[Evidence]| {
+        snapshot
+            .as_ref()
+            .map_or_else(Vec::new, |snapshot| still_valid(snapshot, evidence))
+    };
     let digest: [u8; 32] = Sha256::digest(body).into();
     let size = int(u64::try_from(body.len()).unwrap_or(u64::MAX));
     let mut changes = Vec::new();
@@ -172,7 +197,7 @@ pub fn plan_upload(
             changes.push(Stmt::new(CHUNKS_DELETE_SQL, vec![text(target)]));
             changes.extend(chunk_inserts(target, body));
             changes.push(Stmt::new(EVIDENCE_DELETE_SQL, vec![text(target)]));
-            changes.extend(evidence_inserts(target, &still_valid(&snapshot, evidence)));
+            changes.extend(evidence_inserts(target, &carry(evidence)));
             changes.push(Stmt::new(
                 RELEASE_REPLACE_SQL,
                 vec![text(target), size, Param::Blob(digest.to_vec())],
@@ -186,7 +211,7 @@ pub fn plan_upload(
             let (guard, carried) = match source {
                 Some((header, source, evidence)) => (
                     guard::source(target, source.id(), header),
-                    still_valid(&snapshot, &still_valid(source, evidence)),
+                    carry(&still_valid(source, evidence)),
                 ),
                 None => (guard::absent(target), Vec::new()),
             };

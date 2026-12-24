@@ -104,6 +104,11 @@ impl SessionProof {
             .into()
     }
 
+    /// The SHA-256 of the bearer, for binding other short-lived proofs to this session.
+    pub fn digest(&self) -> &[u8; 32] {
+        &self.0
+    }
+
     pub fn matches(&self, id: &IntakeId, verifier: &[u8; 32]) -> bool {
         bool::from(self.verifier(id).ct_eq(verifier))
     }

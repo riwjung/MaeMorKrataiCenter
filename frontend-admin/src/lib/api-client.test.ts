@@ -79,6 +79,33 @@ test('a 401 refreshes once and retries once', async () => {
   assert.equal(retry?.init.body, JSON.stringify({ key: 'past', label: 'อดีต', sort_order: 1 }));
 });
 
+test('a release upload retries with the original JSON text and retains validation paths', async () => {
+  const details = { diagnostics: [{ code: 'invalid_value', record: 'input/base_rows/0/score', field: 'score' }] };
+  const f = fakeFetch({
+    'POST /v1/auth/login': [token('old')],
+    'PUT /v1/admin/knowledge/releases/example': [
+      () => json(401, { request_id: 'r0', code: 'UNAUTHORIZED', message: 'expired' }),
+      () => json(400, { request_id: 'r1', code: 'VALIDATION_FAILED', message: 'invalid', details }),
+    ],
+    'POST /v1/auth/refresh': [token('new')],
+  });
+  const api = createApiClient({ baseUrl: 'http://api.test', fetch: f.fn });
+  await api.login('o@x.test', 'pw-123456789012');
+  const payload = '  {"release_id":"example","label":"ทดสอบ"}\n';
+  await assert.rejects(api.requestJsonText('PUT', '/v1/admin/knowledge/releases/example?revision=2', payload), (error) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.requestId, 'r1');
+    assert.deepEqual(error.details, details);
+    return true;
+  });
+  const uploads = f.calls.filter(({ init }) => init.method === 'PUT');
+  assert.equal(uploads.length, 2);
+  for (const call of uploads) {
+    assert.equal(call.init.body, payload);
+    assert.equal(new URL(call.url).search, '?revision=2');
+  }
+});
+
 test('concurrent 401s share one refresh', async () => {
   let refreshes = 0;
   const f = fakeFetch({

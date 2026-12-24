@@ -25,12 +25,12 @@ pub use admission::{
 };
 mod providers;
 
-#[cfg(target_arch = "wasm32")]
-pub use providers::WorkerClef;
 pub use providers::{
-    before_deadline, ClefError, ClefInput, ClefPort, GuardTurnstile, IntakeTurnstile,
-    TurnstileError, CLEF_DEADLINE_MS,
+    before_deadline, within_deadline, ClefError, ClefInput, ClefPort, GuardTurnstile,
+    IntakeTurnstile, TurnstileError, CLEF_DEADLINE_MS,
 };
+#[cfg(target_arch = "wasm32")]
+pub use providers::{WorkerClef, WorkerSummaryModel};
 mod service;
 
 pub use service::{

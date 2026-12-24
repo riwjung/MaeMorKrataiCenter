@@ -34,6 +34,7 @@ export default function OverviewPage() {
   return (
     <>
       <PageTitle note="การแก้ไขจะไปถึงหน้าเว็บลูกค้าภายในประมาณ 10 นาที (D05)">ภาพรวมข้อมูลไพ่</PageTitle>
+      <Link className="practice-entry" href="/practice/">ห้องฝึกแม่หมอ · อ่านไพ่ 3+1 และให้คะแนน →</Link>
       <div className="tiles">
         {tiles.map((t) => (
           <Link key={t.label} href={t.href} className="tile">

@@ -11,6 +11,7 @@ use crate::readings::lifecycle::{
 use crate::readings::store::{
     AuthorizedReading, Selection, SessionBearer, SessionProof, StageText,
 };
+use crate::readings::summary::{Skip, SummaryOutcome, SummaryRequest, SummaryService};
 use axum::extract::{rejection::PathRejection, Path};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -25,6 +26,8 @@ use std::sync::Arc;
 pub struct ReadingServices {
     pub intake: Option<Arc<IntakeService>>,
     pub lifecycle: Option<Arc<ReadingService>>,
+    /// SPEC-006. `None` unless `SUMMARY_ENABLED` and every dependency is configured.
+    pub summary: Option<Arc<SummaryService>>,
 }
 
 #[derive(Deserialize)]
@@ -32,6 +35,14 @@ pub struct ReadingServices {
 pub struct IntakeBody {
     suggestion_id: Option<String>,
     question_text: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SummaryBody {
+    question_text: String,
+    summary_proof: String,
+    consent: bool,
 }
 
 #[derive(Deserialize)]
@@ -136,7 +147,8 @@ fn intake_json(outcome: IntakeOutcome) -> Value {
         IntakeReason::DirectComparison => "direct_comparison",
         IntakeReason::SafetyUnavailable => "safety_unavailable",
     };
-    json!({
+    let summary_proof = outcome.summary_proof;
+    let mut body = json!({
         "action": action,
         "reason": reason,
         "message": outcome.message,
@@ -147,7 +159,11 @@ fn intake_json(outcome: IntakeOutcome) -> Value {
             "bearer": grant.bearer.into_response_secret(),
             "expires_at": grant.expires_at,
         })),
-    })
+    });
+    if let Some(proof) = summary_proof {
+        body["summary_proof"] = Value::String(proof);
+    }
+    body
 }
 
 fn stage_json(stage: StageText) -> Value {
@@ -350,5 +366,62 @@ pub async fn remove(
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => inaccessible(&id),
         Err(_) => unavailable(&id),
+    }
+}
+
+fn skip_name(skip: Skip) -> &'static str {
+    use crate::readings::summary::Rejection;
+    match skip {
+        Skip::Ineligible => "ineligible",
+        Skip::NotReserved => "not_reserved",
+        Skip::StoreFailure => "store_failure",
+        Skip::ProviderFailure => "provider_failure",
+        Skip::ProviderTimeout => "provider_timeout",
+        Skip::Rejected(rejection) => match rejection {
+            Rejection::Shape => "rejected_shape",
+            Rejection::Length => "rejected_length",
+            Rejection::Unsafe => "rejected_unsafe",
+            Rejection::Guarantee => "rejected_guarantee",
+            Rejection::Calendar => "rejected_calendar",
+            Rejection::Card => "rejected_card",
+            Rejection::Target => "rejected_target",
+        },
+    }
+}
+
+/// SPEC-006 §4. 200 with the checked summary, 204 when no summary can be shown, 404 for a
+/// reading, proof or question that does not match. Never echoes or logs the question.
+pub async fn summary(
+    Extension(services): Extension<ReadingServices>,
+    Extension(id): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    headers: HeaderMap,
+    ValidatedJson(body): ValidatedJson<SummaryBody>,
+) -> Response {
+    let reading_id = path.ok().and_then(|Path(raw)| raw.parse().ok());
+    let (Some(reading_id), Some(proof), true) = (reading_id, proof(&headers), body.consent) else {
+        return inaccessible(&id);
+    };
+    let Some(service) = services.summary else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
+    let request = SummaryRequest {
+        question_text: body.question_text,
+        summary_proof: body.summary_proof,
+    };
+    match service.summarize(&reading_id, &proof, request).await {
+        SummaryOutcome::Ready(summary) => {
+            crate::reading_event::write(
+                json!({"operation": "summary", "outcome": "shown", "request_id": id.0}),
+            );
+            Json(summary).into_response()
+        }
+        SummaryOutcome::Skipped(skip) => {
+            crate::reading_event::write(
+                json!({"operation": "summary", "outcome": skip_name(skip), "request_id": id.0}),
+            );
+            StatusCode::NO_CONTENT.into_response()
+        }
+        SummaryOutcome::Inaccessible => inaccessible(&id),
     }
 }

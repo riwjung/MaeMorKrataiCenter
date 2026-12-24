@@ -12,4 +12,8 @@ mod parity;
 mod reads;
 mod spike;
 mod support;
+mod upload_http;
+mod upload_jobs;
+mod upload_parts;
+mod upload_promotion;
 mod writes;

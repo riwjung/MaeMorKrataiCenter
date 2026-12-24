@@ -116,16 +116,35 @@ pub async fn before_deadline<T>(
     timer: impl Future<Output = ()>,
     elapsed_ms: impl Fn() -> f64,
 ) -> Result<T, ClefError> {
+    within_deadline(
+        CLEF_DEADLINE_MS,
+        ClefError::Deadline,
+        operation,
+        timer,
+        elapsed_ms,
+    )
+    .await
+}
+
+/// Resolve `operation` only if it finishes inside `deadline_ms` by both the timer and the
+/// monotonic clock; otherwise return `late`. A result that arrives after the deadline is dropped.
+pub async fn within_deadline<T, E: Copy>(
+    deadline_ms: u32,
+    late: E,
+    operation: impl Future<Output = Result<T, E>>,
+    timer: impl Future<Output = ()>,
+    elapsed_ms: impl Fn() -> f64,
+) -> Result<T, E> {
     let mut operation = pin!(operation);
     let mut timer = pin!(timer);
     poll_fn(|cx| {
-        let within_deadline = || (0.0..f64::from(CLEF_DEADLINE_MS)).contains(&elapsed_ms());
-        if timer.as_mut().poll(cx).is_ready() || !within_deadline() {
-            return Poll::Ready(Err(ClefError::Deadline));
+        let in_time = || (0.0..f64::from(deadline_ms)).contains(&elapsed_ms());
+        if timer.as_mut().poll(cx).is_ready() || !in_time() {
+            return Poll::Ready(Err(late));
         }
         let result = operation.as_mut().poll(cx);
-        if result.is_ready() && !within_deadline() {
-            return Poll::Ready(Err(ClefError::Deadline));
+        if result.is_ready() && !in_time() {
+            return Poll::Ready(Err(late));
         }
         result
     })
@@ -133,7 +152,7 @@ pub async fn before_deadline<T>(
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use worker_clef::WorkerClef;
+pub use worker_clef::{WorkerClef, WorkerSummaryModel};
 
 #[cfg(target_arch = "wasm32")]
 mod worker_clef {
@@ -170,6 +189,57 @@ mod worker_clef {
     impl Drop for CancelTimer {
         fn drop(&mut self) {
             clear_timeout(&self.0);
+        }
+    }
+
+    pub struct WorkerSummaryModel(Ai);
+
+    impl WorkerSummaryModel {
+        pub fn new(binding: Ai) -> Self {
+            Self(binding)
+        }
+    }
+
+    #[async_trait]
+    impl crate::readings::summary::SummaryModel for WorkerSummaryModel {
+        async fn run(&self, input: Value) -> Result<Value, crate::readings::summary::ModelError> {
+            use crate::readings::summary::{ModelError, SUMMARY_DEADLINE_MS, SUMMARY_MODEL};
+            SendFuture::new(async move {
+                let start = monotonic_millis();
+                let model = async {
+                    let json =
+                        serde_json::to_string(&input).map_err(|_| ModelError::Unavailable)?;
+                    let payload = JSON::parse(&json).map_err(|_| ModelError::Unavailable)?;
+                    let binding: &AiBinding = self.0.as_ref().unchecked_ref();
+                    let promise = binding
+                        .run_json(SUMMARY_MODEL, &payload)
+                        .map_err(|_| ModelError::Unavailable)?;
+                    let output = JsFuture::from(promise)
+                        .await
+                        .map_err(|_| ModelError::Unavailable)?;
+                    let json = JSON::stringify(&output)
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .ok_or(ModelError::Unavailable)?;
+                    serde_json::from_str(&json).map_err(|_| ModelError::Unavailable)
+                };
+                let mut handle = JsValue::UNDEFINED;
+                let timer = Promise::new(&mut |resolve, _| {
+                    handle = set_timeout(&resolve, SUMMARY_DEADLINE_MS);
+                });
+                let _cancel_timer = CancelTimer(handle);
+                within_deadline(
+                    SUMMARY_DEADLINE_MS,
+                    ModelError::Deadline,
+                    model,
+                    async {
+                        let _ = JsFuture::from(timer).await;
+                    },
+                    || monotonic_millis() - start,
+                )
+                .await
+            })
+            .await
         }
     }
 

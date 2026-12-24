@@ -41,6 +41,7 @@ pub fn build_router_with_readings(ports: ClientPorts, services: ReadingServices)
             get(reading_routes::retrieve).delete(reading_routes::remove),
         )
         .route("/v1/readings/{id}/expansion", post(reading_routes::expand))
+        .route("/v1/readings/{id}/summary", post(reading_routes::summary))
         // Must come after every `.route(...)`: it is applied to the routes registered so far.
         .method_not_allowed_fallback(fallback_method_not_allowed)
         .fallback(fallback_not_found)

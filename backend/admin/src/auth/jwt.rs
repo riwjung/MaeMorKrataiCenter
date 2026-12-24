@@ -162,122 +162,200 @@ pub fn verify_jwt_with_jwks(
     expected_aud: &str,
     now_secs: u64,
 ) -> Result<AccessClaims, AppError> {
-    let mut parts = token.split('.');
-    let (Some(header_b64), Some(claims_b64), Some(sig_b64), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(AppError::unauthorized("invalid token"));
-    };
-
-    let header_bytes = URL_SAFE_NO_PAD
-        .decode(header_b64)
-        .map_err(|_| AppError::unauthorized("invalid token"))?;
-    let header: JwtHeader = serde_json::from_slice(&header_bytes)
-        .map_err(|_| AppError::unauthorized("invalid token"))?;
-
-    if header.alg != "ES256" && header.alg != "RS256" {
-        return Err(AppError::unauthorized("invalid token"));
-    }
-
-    let jwk = jwks
-        .iter()
-        .find(|k| k.kid == header.kid)
-        .ok_or_else(|| AppError::unauthorized("invalid token"))?;
-    if jwk.alg != header.alg {
-        return Err(AppError::unauthorized("invalid token"));
-    }
-
-    let sig_bytes = URL_SAFE_NO_PAD
-        .decode(sig_b64)
-        .map_err(|_| AppError::unauthorized("invalid token"))?;
-    let signing_input = format!("{header_b64}.{claims_b64}");
-
-    match header.alg.as_str() {
+    let signed = SignedJwt::parse(token, jwks)?;
+    match signed.jwk.alg.as_str() {
         "ES256" => {
-            if jwk.kty != "EC" || jwk.crv.as_deref() != Some("P-256") {
-                return Err(AppError::unauthorized("invalid token"));
-            }
-            let x = URL_SAFE_NO_PAD
-                .decode(
-                    jwk.x
-                        .as_deref()
-                        .ok_or_else(|| AppError::unauthorized("invalid token"))?,
-                )
-                .map_err(|_| AppError::unauthorized("invalid token"))?;
-            let y = URL_SAFE_NO_PAD
-                .decode(
-                    jwk.y
-                        .as_deref()
-                        .ok_or_else(|| AppError::unauthorized("invalid token"))?,
-                )
-                .map_err(|_| AppError::unauthorized("invalid token"))?;
-            if x.len() != 32 || y.len() != 32 {
-                return Err(AppError::unauthorized("invalid token"));
-            }
-            let mut sec1 = Vec::with_capacity(65);
-            sec1.push(0x04);
-            sec1.extend_from_slice(&x);
-            sec1.extend_from_slice(&y);
-            let point = EncodedPoint::from_bytes(&sec1)
-                .map_err(|_| AppError::unauthorized("invalid token"))?;
+            let point = EncodedPoint::from_bytes(es256_public_point(signed.jwk)?)
+                .map_err(|_| invalid_token())?;
             let pub_key = Option::<P256PublicKey>::from(P256PublicKey::from_encoded_point(&point))
-                .ok_or_else(|| AppError::unauthorized("invalid token"))?;
+                .ok_or_else(invalid_token)?;
             let vk = P256VerifyingKey::from(&pub_key);
-            let sig = P256Signature::from_slice(&sig_bytes)
-                .map_err(|_| AppError::unauthorized("invalid token"))?;
-            vk.verify(signing_input.as_bytes(), &sig)
-                .map_err(|_| AppError::unauthorized("invalid token"))?;
+            let sig = P256Signature::from_slice(&signed.signature).map_err(|_| invalid_token())?;
+            vk.verify(signed.signing_input, &sig)
+                .map_err(|_| invalid_token())?;
         }
-        "RS256" => {
-            if jwk.kty != "RSA" {
-                return Err(AppError::unauthorized("invalid token"));
-            }
-            let n_bytes = URL_SAFE_NO_PAD
-                .decode(
-                    jwk.n
-                        .as_deref()
-                        .ok_or_else(|| AppError::unauthorized("invalid token"))?,
-                )
-                .map_err(|_| AppError::unauthorized("invalid token"))?;
-            let e_bytes = URL_SAFE_NO_PAD
-                .decode(
-                    jwk.e
-                        .as_deref()
-                        .ok_or_else(|| AppError::unauthorized("invalid token"))?,
-                )
-                .map_err(|_| AppError::unauthorized("invalid token"))?;
-            let rsa_pub = RsaPublicKey::new(
-                BigUint::from_bytes_be(&n_bytes),
-                BigUint::from_bytes_be(&e_bytes),
+        "RS256" => verify_rs256(&signed)?,
+        _ => return Err(invalid_token()),
+    }
+    signed.verify_claims(expected_iss, expected_aud, now_secs)
+}
+
+pub(crate) async fn verify_request_jwt(
+    token: &str,
+    jwks: &[PublicJwk],
+    expected_iss: &str,
+    expected_aud: &str,
+    now_secs: u64,
+) -> Result<AccessClaims, AppError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return verify_jwt_with_jwks(token, jwks, expected_iss, expected_aud, now_secs);
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let signed = SignedJwt::parse(token, jwks)?;
+        match signed.jwk.alg.as_str() {
+            "ES256" => verify_es256_web_crypto(&signed).await?,
+            "RS256" => verify_rs256(&signed)?,
+            _ => return Err(invalid_token()),
+        }
+        signed.verify_claims(expected_iss, expected_aud, now_secs)
+    }
+}
+
+struct SignedJwt<'token, 'keys> {
+    jwk: &'keys PublicJwk,
+    signing_input: &'token [u8],
+    claims_b64: &'token str,
+    signature: Vec<u8>,
+}
+
+fn invalid_token() -> AppError {
+    AppError::unauthorized("invalid token")
+}
+
+impl<'token, 'keys> SignedJwt<'token, 'keys> {
+    fn parse(token: &'token str, jwks: &'keys [PublicJwk]) -> Result<Self, AppError> {
+        let (signing_input, sig_b64) = token.rsplit_once('.').ok_or_else(invalid_token)?;
+        let (header_b64, claims_b64) = signing_input.split_once('.').ok_or_else(invalid_token)?;
+        if claims_b64.contains('.') {
+            return Err(invalid_token());
+        }
+
+        let header_bytes = URL_SAFE_NO_PAD
+            .decode(header_b64)
+            .map_err(|_| invalid_token())?;
+        let header: JwtHeader =
+            serde_json::from_slice(&header_bytes).map_err(|_| invalid_token())?;
+        if !matches!(header.alg.as_str(), "ES256" | "RS256") {
+            return Err(invalid_token());
+        }
+        let jwk = jwks
+            .iter()
+            .find(|key| key.kid == header.kid)
+            .filter(|key| key.alg == header.alg)
+            .ok_or_else(invalid_token)?;
+        let signature = URL_SAFE_NO_PAD
+            .decode(sig_b64)
+            .map_err(|_| invalid_token())?;
+        Ok(Self {
+            jwk,
+            signing_input: signing_input.as_bytes(),
+            claims_b64,
+            signature,
+        })
+    }
+
+    fn verify_claims(
+        self,
+        expected_iss: &str,
+        expected_aud: &str,
+        now_secs: u64,
+    ) -> Result<AccessClaims, AppError> {
+        let claims_bytes = URL_SAFE_NO_PAD
+            .decode(self.claims_b64)
+            .map_err(|_| invalid_token())?;
+        let claims: AccessClaims =
+            serde_json::from_slice(&claims_bytes).map_err(|_| invalid_token())?;
+        if claims.iss != expected_iss
+            || claims.aud != expected_aud
+            || claims.exp <= now_secs
+            || claims.nbf.is_some_and(|nbf| nbf > now_secs)
+        {
+            return Err(invalid_token());
+        }
+        Ok(claims)
+    }
+}
+
+fn decode_key_parameter(encoded: &Option<String>) -> Result<Vec<u8>, AppError> {
+    URL_SAFE_NO_PAD
+        .decode(encoded.as_deref().ok_or_else(invalid_token)?)
+        .map_err(|_| invalid_token())
+}
+
+fn es256_public_point(jwk: &PublicJwk) -> Result<[u8; 65], AppError> {
+    if jwk.kty != "EC" || jwk.crv.as_deref() != Some("P-256") {
+        return Err(invalid_token());
+    }
+    let x = decode_key_parameter(&jwk.x)?;
+    let y = decode_key_parameter(&jwk.y)?;
+    if x.len() != 32 || y.len() != 32 {
+        return Err(invalid_token());
+    }
+    let mut sec1 = [0; 65];
+    sec1[0] = 0x04;
+    sec1[1..33].copy_from_slice(&x);
+    sec1[33..].copy_from_slice(&y);
+    Ok(sec1)
+}
+
+fn verify_rs256(signed: &SignedJwt<'_, '_>) -> Result<(), AppError> {
+    if signed.jwk.kty != "RSA" {
+        return Err(invalid_token());
+    }
+    let n = decode_key_parameter(&signed.jwk.n)?;
+    let e = decode_key_parameter(&signed.jwk.e)?;
+    let key = RsaPublicKey::new(BigUint::from_bytes_be(&n), BigUint::from_bytes_be(&e))
+        .map_err(|_| invalid_token())?;
+    let sig = RsaSignature::try_from(signed.signature.as_slice()).map_err(|_| invalid_token())?;
+    RsaVerifyingKey::<Sha256>::new(key)
+        .verify(signed.signing_input, &sig)
+        .map_err(|_| invalid_token())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn verify_es256_web_crypto(signed: &SignedJwt<'_, '_>) -> Result<(), AppError> {
+    use js_sys::{Array, Reflect, Uint8Array};
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Crypto, CryptoKey, EcKeyImportParams, EcdsaParams};
+
+    let sec1 = es256_public_point(signed.jwk)?;
+    if signed.signature.len() != 64 {
+        return Err(invalid_token());
+    }
+    worker::send::SendFuture::new(async move {
+        let crypto = Reflect::get(&js_sys::global(), &JsValue::from_str("crypto"))
+            .map_err(|_| AppError::internal("WebCrypto unavailable"))?;
+        if crypto.is_undefined() || crypto.is_null() {
+            return Err(AppError::internal("WebCrypto unavailable"));
+        }
+        let subtle = crypto.unchecked_into::<Crypto>().subtle();
+        let params = EcKeyImportParams::new("ECDSA");
+        params.set_named_curve("P-256");
+        let key = Uint8Array::from(sec1.as_slice());
+        let usages = Array::of1(&JsValue::from_str("verify"));
+        let imported = subtle
+            .import_key_with_object("raw", key.as_ref(), params.as_ref(), false, usages.as_ref())
+            .map_err(|_| invalid_token())?;
+        let key: CryptoKey = JsFuture::from(imported)
+            .await
+            .map_err(|_| invalid_token())?
+            .dyn_into()
+            .map_err(|_| AppError::internal("WebCrypto returned invalid CryptoKey"))?;
+
+        // ES256 JWTs use the raw 64-byte r || s representation that WebCrypto expects.
+        let signature = Uint8Array::from(signed.signature.as_slice());
+        let input = Uint8Array::from(signed.signing_input);
+        let params = EcdsaParams::new_with_str("ECDSA", "SHA-256");
+        let verified = subtle
+            .verify_with_object_and_js_u8_array_and_js_u8_array(
+                params.as_ref(),
+                &key,
+                &signature,
+                &input,
             )
-            .map_err(|_| AppError::unauthorized("invalid token"))?;
-            let vk = RsaVerifyingKey::<Sha256>::new(rsa_pub);
-            let sig = RsaSignature::try_from(sig_bytes.as_slice())
-                .map_err(|_| AppError::unauthorized("invalid token"))?;
-            vk.verify(signing_input.as_bytes(), &sig)
-                .map_err(|_| AppError::unauthorized("invalid token"))?;
+            .map_err(|_| invalid_token())?;
+        match JsFuture::from(verified)
+            .await
+            .map_err(|_| invalid_token())?
+            .as_bool()
+        {
+            Some(true) => Ok(()),
+            _ => Err(invalid_token()),
         }
-        _ => return Err(AppError::unauthorized("invalid token")),
-    }
-
-    let claims_bytes = URL_SAFE_NO_PAD
-        .decode(claims_b64)
-        .map_err(|_| AppError::unauthorized("invalid token"))?;
-    let claims: AccessClaims = serde_json::from_slice(&claims_bytes)
-        .map_err(|_| AppError::unauthorized("invalid token"))?;
-
-    if claims.iss != expected_iss || claims.aud != expected_aud {
-        return Err(AppError::unauthorized("invalid token"));
-    }
-    if claims.exp <= now_secs {
-        return Err(AppError::unauthorized("invalid token"));
-    }
-    if let Some(nbf) = claims.nbf {
-        if nbf > now_secs {
-            return Err(AppError::unauthorized("invalid token"));
-        }
-    }
-    Ok(claims)
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -308,6 +386,19 @@ mod tests {
         .unwrap();
         assert_eq!(verified.sub, "user-1");
         assert_eq!(verified.role, Role::Admin);
+
+        let (unsigned, signature) = token.rsplit_once('.').unwrap();
+        let mut signature = URL_SAFE_NO_PAD.decode(signature).unwrap();
+        signature[0] ^= 1;
+        let bad_signature = format!("{unsigned}.{}", URL_SAFE_NO_PAD.encode(signature));
+        assert!(verify_jwt_with_jwks(
+            &bad_signature,
+            std::slice::from_ref(&kp.public_jwk),
+            "https://issuer.test",
+            "admin",
+            1500,
+        )
+        .is_err());
 
         // Expired token rejected
         assert!(verify_jwt_with_jwks(

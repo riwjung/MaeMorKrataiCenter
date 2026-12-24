@@ -88,7 +88,7 @@ export default function Home(){
   return()=>{document.body.style.overflow=original;background.forEach(el=>el.inert=false);window.removeEventListener('keydown',esc);previousFocus?.focus({preventScroll:true});};
  },[detail]);
  return <main>
-  <header className="site-header"><a href="#" className="brand"><span className="brand-mark" aria-hidden="true">☾</span><span>MaeMorKratai<small>แม่หมอกระต่าย</small></span></a><nav aria-label="เมนูหลัก"><Link href="/reading/">เปิดไพ่ 3 ใบ →</Link><a href="#reading">เปิดไพ่</a><a href="#collection">สำรับของเรา</a><a href="#about">เรื่องราวของไพ่</a></nav><span className="edition">HALLOWEEN · 2026</span></header>
+  <header className="site-header"><a href="#" className="brand"><span className="brand-mark" aria-hidden="true">☾</span><span>MaeMorKratai<small>แม่หมอกระต่าย</small></span></a><nav aria-label="เมนูหลัก"><Link href="/reading/">เปิดไพ่ 3 ใบ →</Link>{process.env.NEXT_PUBLIC_MEMBERS === '1' && <Link href="/account/">สมุดคำทำนาย</Link>}<a href="#reading">เปิดไพ่</a><a href="#collection">สำรับของเรา</a><a href="#about">เรื่องราวของไพ่</a></nav><span className="edition">HALLOWEEN · 2026</span></header>
   <section className="welcome" id="reading" aria-labelledby="intro-title">
    <div className="intro"><p className="eyebrow"><span/> A LITTLE MAGIC, A MOMENT FOR YOU</p>
     <h1 id="intro-title">พักใจสักนิด<br/>แล้วให้ไพ่<br/><em>เล่าเรื่องของคุณ</em></h1>
