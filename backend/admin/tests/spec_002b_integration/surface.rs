@@ -35,7 +35,7 @@ struct Route {
     public: bool,
 }
 
-/// Every path and method of `docs/api/admin/openapi.yaml` v0.5.0. `public` marks routes without a bearer token.
+/// Every path and method of `docs/api/admin/openapi.yaml` v0.6.0. `public` marks routes without a bearer token.
 const ROUTES: &[Route] = &[
     Route {
         path: "/health",
@@ -446,7 +446,7 @@ fn route_table_matches_contract_v0_5_0() {
         return;
     };
     assert!(
-        yaml.contains("version: 0.5.0"),
+        yaml.contains("version: 0.6.0"),
         "the contract version changed: update ROUTES and this check"
     );
     let from_table: BTreeMap<String, BTreeSet<String>> = ROUTES

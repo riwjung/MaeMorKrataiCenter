@@ -506,5 +506,9 @@ fn quota_is_private_owner_only_and_read_only() {
     assert_eq!(body["remaining"], 8000);
     assert_eq!(body["calls_available"], 0);
     assert!(body["policy"].is_null());
+    assert_eq!(body["summary"]["limit"], 1500);
+    assert_eq!(body["summary"]["per_call"], 120);
+    assert_eq!(body["summary"]["remaining"], 1500);
+    assert_eq!(body["summary"]["calls_available"], 0);
     assert_eq!(app.audit_count(), 0);
 }

@@ -7,6 +7,18 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 
 ---
 
+## 2026-12-24 · Summary budget in the owner quota view
+
+`GET /v1/admin/ai-quota` ([admin OpenAPI 0.6.0](../docs/api/admin/openapi.yaml)) adds `summary`: limit 1,500, 120 per call, settled, pending and carried Neurons, counts, remaining, and `calls_available`. Data comes from `reading_summary_reservation`, using the same UTC day and 00:05 carry rule as the Clef ledger. `calls_available` is 0 unless the active mode is `typed`. The constants in `admin/src/knowledge/quota.rs` mirror `client/src/readings/summary.rs`, so keep them in step. The Admin `/ai-quota/` page has a second card for the summary budget. It cannot see `SUMMARY_ENABLED` on the client Worker and says so.
+- **Deploy order.** The admin query reads the table from migration 0009. Apply 0009 on staging before deploying this admin version, otherwise the quota page returns 503. Deploy the Admin API before the Admin UI.
+- **Verification.**
+  - Admin suite: all passed.
+  - `d1_readings` (11 tests): all passed. They include the new `quota_reports_summary_holds_beside_the_clef_budget`, which covers today/yesterday/older holds, the 00:05 cutoff, the non-typed mode and the cascade on delete.
+  - Clippy and fmt: clean.
+  - Frontend: typecheck, unit tests and build passed.
+  - `scripts/e2e-quota.mjs`: passed. It now covers the summary card, the shortfall warning and closed mode.
+- **Not done.** Not committed, pushed, migrated remotely or deployed (D62).
+
 ## 2026-12-23 · SPEC-006 summary end to end under `wrangler dev`
 
 [`scripts/smoke-summary-local.py`](scripts/smoke-summary-local.py) (`make smoke-summary-local`) reuses the reading smoke harness. It covers an isolated D1 with migrations through 0009 and a synthetic release with seed card names (minor arcana as `5 ดาบ`), and installs a typed policy with the real CLI. Clef and Siteverify are fixtures. `SUMMARY_PROOF_KEY` and `SUMMARY_STYLE` come from `.dev.vars`, so they are secrets as in production.
@@ -37,7 +49,6 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
 - **Outcomes.** 200 returns a checked summary. 204 means no summary: off, used, cap full, timeout, provider error, stale or rejected. 404 covers a mismatched reading, bearer, proof or question, or no consent. Logs carry only `operation: summary` and an outcome code.
 - **Configuration.** `SUMMARY_ENABLED = "0"` in every env, plus secrets `SUMMARY_PROOF_KEY` (64 hex characters) and optional `SUMMARY_STYLE` (the owner's private style note). The frontend calls the real API only when built with `NEXT_PUBLIC_SUMMARY=1`, and the consent text says the question goes to Cloudflare AI.
 - **Verification.** Client suite 97 lib tests and HTTP tests passed. The local D1 suites passed, including two new ledger tests. The admin `d1_readings` suite passed. The wasm build and Clippy are clean. The 2026-12-21 simulator on ports 3156/3157 is still running from that session, so the browser fixture test was not rerun.
-- **Open items.** The admin quota view does not yet include summary holds.
 - **Not done.** Not committed, pushed, migrated remotely or deployed (D62).
 
 ## 2026-12-23 · SPEC-006 prompt and output check (Rust)

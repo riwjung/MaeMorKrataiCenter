@@ -56,6 +56,20 @@ export interface AiQuota {
   per_call: number | null;
   calls_available: number;
   verified_usage: boolean;
+  summary: SummaryQuota;
+}
+
+/** SPEC-006 summary cap, beside the Clef budget. Holds settle to the reported charge. */
+export interface SummaryQuota {
+  limit: number;
+  per_call: number;
+  settled_today: number;
+  pending_today: number;
+  carried: number;
+  pending_count: number;
+  settled_count: number;
+  remaining: number;
+  calls_available: number;
 }
 
 export function readingsApi(api: ApiClient) {

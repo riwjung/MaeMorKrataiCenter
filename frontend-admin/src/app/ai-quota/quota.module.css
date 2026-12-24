@@ -8,3 +8,4 @@
 .summary dt { color: var(--muted); }
 .summary dt svg { margin-right: 8px; }
 .summary dd { margin: 2px 0 0 18px; font-size: 1.3rem; font-weight: 600; }
+.eyebrow { margin: 0 0 4px; color: var(--muted); font-size: .85rem; letter-spacing: .02em; }

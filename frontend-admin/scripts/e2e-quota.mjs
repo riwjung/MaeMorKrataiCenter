@@ -13,6 +13,10 @@ try {
     as_of: 1797379201, mode: 'typed', policy: 'trial', limit: 8000,
     settled_today: 0, settled_count: 0, pending_today: 0, pending_count: 5, carried: 7155,
     per_call: 1431, remaining: 845, calls_available: 0, verified_usage: false,
+    summary: {
+      limit: 1500, per_call: 120, settled_today: 111, settled_count: 2, pending_today: 120,
+      pending_count: 2, carried: 120, remaining: 1149, calls_available: 9,
+    },
   };
   await page.route('**/v1/**', route => {
     const req = route.request();
@@ -34,6 +38,11 @@ try {
   await page.goto(app + '/ai-quota/');
   await page.getByText(/ขาดอีก 586/).waitFor();
   await page.getByText(/07:05 น. ระบบจะคืนยอดค้าง 7,155/).waitFor();
+  await page.getByRole('heading', { name: 'สรุปเพิ่มได้อีก 9 ครั้ง' }).waitFor();
+  await page.getByText(/เหลือ 1,149 จาก 1,500 Neurons · กันไว้ครั้งละ 120/).waitFor();
+  await page.getByText(/ระบบจะคืนยอดค้าง 120 Neurons/).waitFor();
+  await page.getByText(/สรุปคำตอบ: ยืนยันยอดวันนี้ 2 ครั้ง · รอสรุปยอดรวม 2 ครั้ง/).waitFor();
+  assert.equal(await page.getByText(/สรุปได้เฉพาะคำถามที่พิมพ์เอง/).count(), 0);
   assert.equal(await page.getByRole('link', { name: 'โควตา AI' }).count(), 1);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const refresh = page.getByRole('button', { name: 'รีเฟรช' });
@@ -41,13 +50,18 @@ try {
   await page.getByRole('status').filter({ hasText: 'โหลดข้อมูลไม่สำเร็จ' }).waitFor();
   assert.equal(await page.getByText(/ขาดอีก 586/).count(), 0);
   Object.assign(snapshot, { carried: 0, pending_count: 0, remaining: 8000, calls_available: 5 });
+  Object.assign(snapshot.summary, { pending_today: 0, pending_count: 0, carried: 0, remaining: 50, calls_available: 0 });
   await page.setViewportSize({ width: 1440, height: 900 });
   await refresh.click();
   await page.getByText(/จองเพิ่มได้อีก 5 ครั้ง/).waitFor();
   assert.equal(await page.getByText(/ระบบจะคืนยอดค้าง/).count(), 0);
+  await page.getByText(/ขาดอีก 70 Neurons จึงจะสรุปเพิ่มได้/).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   Object.assign(snapshot, { mode: 'closed', policy: null, per_call: null, calls_available: 0 });
   await refresh.click();
   await page.getByText(/นโยบาย ยังไม่มี/).waitFor();
+  await page.getByText(/สรุปได้เฉพาะคำถามที่พิมพ์เอง/).waitFor();
+  assert.equal(await page.getByText(/จึงจะสรุปเพิ่มได้/).count(), 0);
   role = 'admin';
   await page.reload();
   await page.getByText(/เฉพาะเจ้าของเท่านั้น/).waitFor();
