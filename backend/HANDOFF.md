@@ -17,7 +17,26 @@ One handoff for the whole `backend/` workspace (`client` and `admin` Workers). U
   - Clippy and fmt: clean.
   - Frontend: typecheck, unit tests and build passed.
   - `scripts/e2e-quota.mjs`: passed. It now covers the summary card, the shortfall warning and closed mode.
-- **Not done.** Not committed, pushed, migrated remotely or deployed (D62).
+- **Committed and pushed** as `13f5df0`; CI run 51479839091 passed every job.
+- **Staging migration (owner approved 2026-12-24).** `make migrate-staging` applied only `0009_reading_summary.sql` to `maemorkratai-db-staging`. The table and its day index exist with 0 rows, and `migrations list` reports nothing pending. Admin JWKS and client `/v1/cards` and `/v1/reading-config` return 200. Admin `/health` stays 503 as before (no R2). The client Worker was not redeployed.
+- **Admin staging deploy (owner approved 2026-12-24, from `13f5df0`).**
+  - Admin API `maemorkratai-backend-admin-staging`: version `e3b865f8-a85d-4287-b94a-85bf3f2fb500`, replacing `b8ea0d80-032c-4eb3-973e-5e9fb5796b58`.
+  - Admin UI `mmk-frontend-admin`: version `e5c4ce07-0bb1-4ab4-9ffb-d6607c975573`, replacing `07176d0a-f802-464f-b1ba-81d3005eb5dd`.
+  - Checks:
+    - JWKS returns 200.
+    - `ai-quota` without a token returns 401.
+    - The CORS preflight from the UI origin returns 204.
+    - `/ai-quota/` returns 200, its chunk contains the summary card, and the build targets the staging API.
+  - The owner signed in on 2026-12-24 and confirmed the summary card shows correctly.
+- **Client secrets and deploy with the flag off (owner approved 2026-12-24, from `13f5df0`).**
+  - `SUMMARY_PROOF_KEY` was generated with `openssl rand -hex 32` and piped straight into `wrangler secret put`. It was not printed or stored anywhere else. Rotating it only voids proofs less than an hour old.
+  - `SUMMARY_STYLE` is the round 3 style note (card picture notes and example answers). It lives outside the repo.
+  - Client staging now runs `fb145385-e487-49d0-a210-a15e8ab6ee5b`, replacing `a2263685-729f-4ce1-9603-a6352d484a16`. The only config change is `SUMMARY_ENABLED = "0"`.
+  - Checks:
+    - `/v1/cards`, `/v1/daily-cards` and `/v1/reading-config` return 200.
+    - `/health` stays 503 (no R2).
+    - A well-formed summary POST returns 204 (service off, no lookup, no model call).
+  - Not done: frontend client with `NEXT_PUBLIC_SUMMARY=1` and `SUMMARY_ENABLED=1`. Wait for the owner's round 3 Thai review (pass is at least 36/40) and a separate approval (D62).
 
 ## 2026-12-23 · SPEC-006 summary end to end under `wrangler dev`
 
